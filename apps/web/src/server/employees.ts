@@ -52,6 +52,7 @@ export async function listEmployees(user: TenantUser, f: EmployeeFilter) {
         id: employees.id, fullName: employees.fullName, phone: employees.phone, position: employees.position, status: employees.status, userId: employees.userId,
         departmentId: employees.departmentId, branchId: employees.branchId, scheduleId: employees.scheduleId,
         payType: employees.payType, payRate: employees.payRate, telegramUserId: employees.telegramUserId, telegramUsername: employees.telegramUsername,
+        deviceCode: employees.deviceCode,
         departmentName: departments.name, branchName: branches.name, scheduleName: schedules.name,
         invite: sql<string | null>`(select i.code from invites i where i.ref_id = ${employees.id} and i.used_at is null and i.expires_at > now() order by i.created_at desc limit 1)`,
       })

@@ -6,7 +6,7 @@ import 'server-only';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { auditLog, branches, departments, employees, rebuildOpenDays, schedules, withTenant, type Tx } from '@adone/db';
-import { can, normalizePhone, PAY_TYPES } from '@adone/core';
+import { can, isDeviceCode, normalizePhone, PAY_TYPES } from '@adone/core';
 import type { TenantUser } from '@/lib/auth/session';
 import { canTouch, createInvite } from './employees';
 
@@ -33,14 +33,22 @@ export async function saveEmployeeFromForm(user: TenantUser, f: FormData): Promi
   const pay = can(user.role, 'payroll')
     ? { payType: z.enum(PAY_TYPES).catch('monthly').parse(str(f, 'payType')), payRate: Math.max(0, Math.round(Number(str(f, 'payRate').replace(/\s/g, '') || 0))) }
     : {};
+  // Terminal raqami — faqat tahrirlash formasida bor (yangi xodimda maydon yo'q → tegilmaydi)
+  const rawCode = f.has('deviceCode') ? str(f, 'deviceCode') : null;
+  if (rawCode && !isDeviceCode(rawCode)) return { error: 'Terminal raqami faqat raqamlardan iborat (16 tagacha)' };
+  const code = rawCode === null ? {} : { deviceCode: rawCode || null };
   const values = {
     fullName, phone, position: str(f, 'position') || null,
     departmentId: optUuid(str(f, 'departmentId')), branchId: optUuid(str(f, 'branchId')), scheduleId: optUuid(str(f, 'scheduleId')),
-    ...pay,
+    ...pay, ...code,
   };
   const res = await withTenant(user.tenantId, async (tx): Promise<string | { id: string; invite: string | null }> => {
     if (!(await owns(tx, departments, values.departmentId)) || !(await owns(tx, branches, values.branchId)) || !(await owns(tx, schedules, values.scheduleId))) return 'Tanlov topilmadi';
     if (!(await canTouch(tx, user, id, values.departmentId))) return "Faqat o'z bo'limingiz xodimlari";
+    if (code.deviceCode) {
+      const [taken] = await tx.select({ id: employees.id, fullName: employees.fullName }).from(employees).where(eq(employees.deviceCode, code.deviceCode)).limit(1);
+      if (taken && taken.id !== id) return `Terminal raqami ${code.deviceCode} boshqa xodimda: ${taken.fullName}`;
+    }
     if (id) {
       const [prev] = await tx.select({ scheduleId: employees.scheduleId }).from(employees).where(eq(employees.id, id));
       const [r] = await tx.update(employees).set(values).where(eq(employees.id, id)).returning({ id: employees.id });

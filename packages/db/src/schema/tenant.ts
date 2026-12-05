@@ -122,11 +122,14 @@ export const employees = pgTable(
     deviceId: text(),
     deviceLabel: text(),
     deviceBoundAt: timestamp({ withTimezone: true }),
+    /** Face ID terminalidagi xodim raqami (Hikvision employeeNo) — o'tish shu raqam bo'yicha xodimga bog'lanadi. */
+    deviceCode: text(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     index('employees_tenant_idx').on(t.tenantId, t.status),
+    uniqueIndex('employees_device_code_uq').on(t.tenantId, t.deviceCode).where(sql`device_code is not null`),
     uniqueIndex('employees_tg_uq').on(t.tenantId, t.telegramUserId).where(sql`telegram_user_id is not null`),
   ],
 );
@@ -256,4 +259,59 @@ export const leaveRequests = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index('leave_requests_emp_idx').on(t.tenantId, t.employeeId, t.dateFrom), index('leave_requests_status_idx').on(t.tenantId, t.status)],
+);
+
+/**
+ * Face ID terminallari (2026-12-05). Terminal hodisani o'zi yuboradi: `POST /api/terminal/hik/<key>` — `key` manzildagi sir,
+ * `serial` birinchi hodisada bog'lanadi (boshqa qurilma shu kalit bilan yubora olmaydi). Webhook'da tenant noma'lum — qurilma
+ * kalit bo'yicha platforma rolida topiladi (migratsiya 0023), qolgani tenant kontekstida.
+ */
+export const devices = pgTable(
+  'devices',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    branchId: uuid().references(() => branches.id, { onDelete: 'set null' }),
+    name: text().notNull(),
+    vendor: text().notNull().default('hikvision'),
+    key: text().notNull(),
+    serial: text(),
+    /** core DEVICE_DIRECTIONS: auto | in | out */
+    direction: text().notNull().default('auto'),
+    isActive: boolean().notNull().default(true),
+    /** Oxirgi aloqa (heartBeat yoki hodisa) */
+    lastSeenAt: timestamp({ withTimezone: true }),
+    lastSerialNo: integer(),
+    /** Tartib raqamidagi bo'shliqlar yig'indisi — yetib kelmagan hodisalar soni */
+    missedEvents: integer().notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('devices_key_uq').on(t.key), index('devices_tenant_idx').on(t.tenantId)],
+);
+
+/** Terminaldan kelgan xom hodisalar. Takror (arxivni qayta yuborish) — (device_id, serial_no) yagonaligi bilan tashlanadi. */
+export const deviceEvents = pgTable(
+  'device_events',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    deviceId: uuid().notNull().references(() => devices.id, { onDelete: 'cascade' }),
+    serialNo: integer().notNull(),
+    /** Qurilma vaqti (zona bilan kelgan) */
+    eventAt: timestamp({ withTimezone: true }),
+    receivedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    major: integer(),
+    sub: integer(),
+    employeeNo: text(),
+    verifyMode: text(),
+    mediaId: uuid().references(() => media.id, { onDelete: 'set null' }),
+    /** core DEVICE_EVENT_STATUSES */
+    status: text().notNull().default('new'),
+    employeeId: uuid().references(() => employees.id, { onDelete: 'set null' }),
+    attendanceEventId: uuid().references(() => attendanceEvents.id, { onDelete: 'set null' }),
+    note: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('device_events_serial_uq').on(t.deviceId, t.serialNo), index('device_events_tenant_idx').on(t.tenantId, t.status, t.receivedAt)],
 );

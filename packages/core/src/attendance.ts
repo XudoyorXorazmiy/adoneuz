@@ -10,7 +10,7 @@ export type AttendanceEventKind = (typeof ATTENDANCE_EVENT_KINDS)[number];
 export const CHECK_STATUSES = ['ok', 'suspicious', 'rejected'] as const;
 export type CheckStatus = (typeof CHECK_STATUSES)[number];
 
-export const ATTENDANCE_SOURCES = ['bot', 'miniapp', 'admin'] as const;
+export const ATTENDANCE_SOURCES = ['bot', 'miniapp', 'admin', 'terminal'] as const;
 export type AttendanceSource = (typeof ATTENDANCE_SOURCES)[number];
 
 export const DAY_STATUSES = ['present', 'late', 'absent', 'leave', 'holiday', 'off'] as const;
@@ -115,8 +115,11 @@ export function computeDay(input: { events: DayEvent[]; shift: Shift | null; now
   let firstIn: Date | null = null;
   let lastOut: Date | null = null;
   let closedBy: AttendanceEventKind | null = null;
+  // Kun ichida chiqib, keyin qaytgan vaqt (terminalda tushlikka chiqish) — jadvaldagi tanaffus hisobiga o'tadi
+  let away = 0;
   for (const e of evs) {
     if (e.kind === 'check_in') {
+      if (!inAt && lastOut) away += Math.max(0, e.at.getTime() - lastOut.getTime());
       if (!inAt) inAt = e.at;
       firstIn ??= e.at;
     } else if ((e.kind === 'check_out' || e.kind === 'auto_close') && inAt) {
@@ -148,9 +151,10 @@ export function computeDay(input: { events: DayEvent[]; shift: Shift | null; now
     late = l > shift.graceMinutes ? l : 0;
     // Erta ketish: faqat xodim o'zi chiqqan bo'lsa (avto-yopish emas) va smena tugashidan oldin
     if (!open && lastOut && closedBy === 'check_out' && lastOut.getTime() < shift.end.getTime()) early = mins(shift.end.getTime() - lastOut.getTime());
-    // Tanaffus bosilmagan bo'lsa jadvaldagi tanaffus ayiriladi (6 soatdan ko'p ishlaganda)
+    // Tanaffus bosilmagan bo'lsa jadvaldagi tanaffus ayiriladi (6 soatdan ko'p ishlaganda). Chiqib-qaytgan vaqt allaqachon
+    // ishlangan vaqtga kirmagan — tanaffusning faqat qolgan qismi ayiriladi (ikki marta ayirilmasin).
     const breakUsed = evs.some((e) => e.kind === 'break_start');
-    if (!breakUsed && workedMinutes > 6 * 60) workedMinutes = Math.max(0, workedMinutes - shift.breakMinutes);
+    if (!breakUsed && workedMinutes > 6 * 60) workedMinutes = Math.max(0, workedMinutes - Math.max(0, shift.breakMinutes - mins(away)));
     overtime = Math.max(0, workedMinutes - plannedMinutes(shift));
   }
 

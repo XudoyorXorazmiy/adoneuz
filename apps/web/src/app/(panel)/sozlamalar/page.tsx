@@ -12,6 +12,9 @@ import { listBranches, listDepartments } from '@/server/structure';
 import { loadPayRules } from '@/server/payroll';
 import { AttendanceTab, InspectionTab, BillingTab, NotificationsTab, PayTab, ProfileTab, TasksTab, TenantTab, whenLabel } from '@/components/settings/tabs';
 import { TeamTab, type TeamRow } from '@/components/settings/team';
+import { DevicesTab } from '@/components/settings/devices';
+import { listDevices } from '@/server/terminal';
+import { publicApiOrigin } from '@/lib/host';
 
 export const metadata: Metadata = { title: 'Sozlamalar' };
 
@@ -20,6 +23,7 @@ const TABS = [
   { id: 'ishxona', label: 'Ishxona', icon: 'storefront' },
   { id: 'jamoa', label: 'Jamoa', icon: 'group' },
   { id: 'davomat', label: 'Davomat', icon: 'how_to_reg' },
+  { id: 'qurilmalar', label: 'Qurilmalar', icon: 'sensor_occupied' },
   { id: 'vazifalar', label: 'Vazifalar', icon: 'task_alt' },
   { id: 'nazorat', label: 'Nazorat', icon: 'checklist' },
   { id: 'ish-haqi', label: 'Ish haqi', icon: 'payments' },
@@ -104,6 +108,10 @@ async function TabContent({ tab, user, tz }: { tab: TabId; user: Awaited<ReturnT
     case 'davomat': {
       const [s, audit] = await Promise.all([getSettings(user.tenantId), lastChanges(user.tenantId, ['settings.attendance', 'settings.face', 'settings.notifications'])]);
       return <AttendanceTab s={s} audit={audit} tz={tz} />;
+    }
+    case 'qurilmalar': {
+      const [data, branches] = await Promise.all([listDevices(user.tenantId), listBranches(user.tenantId)]);
+      return <DevicesTab data={data} branches={branches.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.name }))} origin={publicApiOrigin()} tz={tz} />;
     }
     case 'vazifalar': {
       const [s, rules, audit] = await Promise.all([getSettings(user.tenantId), withTenant(user.tenantId, loadPayRules), lastChanges(user.tenantId, ['settings.tasks', 'settings.reminders'])]);

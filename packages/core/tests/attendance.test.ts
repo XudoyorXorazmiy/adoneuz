@@ -257,3 +257,19 @@ test('avto-yopish vaqti: tick va «Keldim» oldidan bitta qoida', () => {
   // Rad etilgan kirish kunni ochmaydi
   assert.equal(autoCloseDue({ events: [ev('check_in', at(d, '09:40'), { checkStatus: 'rejected' })], shift, now: at(d, '21:00'), settings: st }), null);
 });
+
+test('chiqib-qaytgan vaqt tanaffus hisobiga o‘tadi (ikki marta ayirilmaydi)', () => {
+  const rule: ScheduleRule = { ...base, weekdays: [1, 2, 3, 4, 5, 6, 7], startTime: '09:00', endTime: '18:00', breakMinutes: 60, graceMinutes: 0 };
+  const shift = shiftFor(rule, '2026-12-07', 'Asia/Tashkent')!;
+  const at = (hm: string) => new Date(`2026-12-07T${hm}:00+05:00`);
+  const ev = (id: string, kind: DayEvent['kind'], hm: string): DayEvent => ({ id, kind, at: at(hm), checkStatus: 'ok' });
+  const now = at('23:00');
+  // Chiqishsiz: 9 soat − 60 daqiqa tanaffus = 8:00
+  assert.equal(computeDay({ events: [ev('1', 'check_in', '09:00'), ev('2', 'check_out', '18:00')], shift, now }).workedMinutes, 480);
+  // Tushlikka 60 daqiqa chiqdi: 4 + 4 soat = 8:00, tanaffus qayta ayirilmaydi
+  assert.equal(computeDay({ events: [ev('1', 'check_in', '09:00'), ev('2', 'check_out', '13:00'), ev('3', 'check_in', '14:00'), ev('4', 'check_out', '18:00')], shift, now }).workedMinutes, 480);
+  // 20 daqiqaga chiqdi: 8:40 ishladi, tanaffusning qolgan 40 daqiqasi ayiriladi = 8:00
+  assert.equal(computeDay({ events: [ev('1', 'check_in', '09:00'), ev('2', 'check_out', '13:00'), ev('3', 'check_in', '13:20'), ev('4', 'check_out', '18:00')], shift, now }).workedMinutes, 480);
+  // 2 soatga chiqdi: 7:00, tanaffus ayirilmaydi
+  assert.equal(computeDay({ events: [ev('1', 'check_in', '09:00'), ev('2', 'check_out', '12:00'), ev('3', 'check_in', '14:00'), ev('4', 'check_out', '18:00')], shift, now }).workedMinutes, 420);
+});

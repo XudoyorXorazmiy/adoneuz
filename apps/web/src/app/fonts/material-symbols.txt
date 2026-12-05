@@ -65,6 +65,7 @@ gavel
 gpp_maybe
 gps_not_fixed
 group
+help
 history
 history_edu
 home
@@ -149,6 +150,7 @@ schedule
 schedule_send
 search
 send
+sensor_occupied
 serif
 settings
 sick
@@ -168,6 +170,7 @@ tablet_mac
 target
 task
 task_alt
+terminal
 thumb_up
 timer
 timer_off

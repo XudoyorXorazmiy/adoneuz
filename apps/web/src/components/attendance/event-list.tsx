@@ -7,7 +7,7 @@ const KIND: Record<string, string> = {
   check_in: 'Keldi', check_out: 'Ketdi', break_start: 'Tanaffus', break_end: 'Tanaffusdan qaytdi', auto_close: 'Avto-yopildi', correction: 'Tuzatish',
 };
 const ACTION: Record<string, string> = { add_in: "kirish qo'shildi", add_out: "chiqish qo'shildi", void: 'bekor qilindi', approve: 'tasdiqlandi' };
-const SOURCE: Record<string, string> = { bot: 'Bot', miniapp: 'Mini App', admin: 'Admin' };
+const SOURCE: Record<string, string> = { bot: 'Bot', miniapp: 'Mini App', admin: 'Admin', terminal: 'Terminal' };
 
 /** Isbot kartochkalari (dizayn: qator ochilganda Keldi / Ketdi — selfi, mini xarita, masofa, yuz, GPS) + tuzatishlar jurnali. */
 export function EventList({ events, tz, radiusM, branchName }: { events: DayRow['events']; tz: string; radiusM: number | null; branchName: string | null }) {
@@ -53,8 +53,8 @@ function Proof({ e, tz, radiusM, branchName }: { e: DayRow['events'][number]; tz
         <a href={e.mediaId ? `/api/media/${e.mediaId}` : undefined} target="_blank" rel="noreferrer" title={e.mediaId ? 'Isbotni ochish' : undefined}
           className="relative flex size-16 shrink-0 items-end justify-center overflow-hidden rounded-[14px] bg-gradient-to-br from-[#DCE1EA] to-[#C5CCD8]">
           {e.mediaId ? (
-            // Mini App — selfi (rasm), bot — dumaloq video
-            e.source === 'miniapp' ? <img src={`/api/media/${e.mediaId}?w=320`} alt="Selfi" className="absolute inset-0 size-full object-cover" /> : (
+            // Mini App — selfi, terminal — kamera kadri (rasm); bot — dumaloq video
+            e.source === 'miniapp' || e.source === 'terminal' ? <img src={`/api/media/${e.mediaId}?w=320`} alt="Selfi" className="absolute inset-0 size-full object-cover" /> : (
               <>
                 <video src={`/api/media/${e.mediaId}#t=0.5`} muted playsInline preload="metadata" className="absolute inset-0 size-full object-cover" />
                 <Icon name="play_circle" size={22} fill className="relative mb-1 text-white drop-shadow" />

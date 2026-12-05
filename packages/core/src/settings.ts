@@ -7,7 +7,7 @@ import { faceSettings, type FaceSettings } from './face';
 import { isValidTime } from './time';
 
 /** Rahbarlarga boradigan hodisalar (Sozlamalar → Bildirishnomalar). */
-export const NOTIFY_EVENTS = ['late', 'absent', 'suspicious', 'leave', 'task_submitted', 'task_overdue', 'new_employee'] as const;
+export const NOTIFY_EVENTS = ['late', 'absent', 'suspicious', 'away', 'leave', 'task_submitted', 'task_overdue', 'new_employee'] as const;
 export type NotifyEvent = (typeof NOTIFY_EVENTS)[number];
 
 /** Kimga: egasi, administratorlar, xodim bo'limining boshlig'i, vazifani bergan rahbar (faqat vazifa hodisalari). */
@@ -25,6 +25,7 @@ export const NOTIFY_EVENT_META: Record<NotifyEvent, { label: string; hint: strin
   late: { label: 'Xodim kechikdi', hint: 'Kechikish chegarasidan oshganda darhol', roles: ['owner', 'admin', 'manager'] },
   absent: { label: "Kelmaganlar ro'yxati", hint: 'Har kuni belgilangan vaqtda', roles: ['owner', 'admin', 'manager'] },
   suspicious: { label: 'Shubhali keldi-ketdi', hint: 'Zona, yuz yoki qurilma mos kelmasa', roles: ['owner', 'admin', 'manager'] },
+  away: { label: 'Ish vaqtida chiqib ketdi', hint: 'Terminaldan chiqib, qaytganda — chiqqan va qaytgan vaqti', roles: ['owner', 'admin', 'manager'] },
   leave: { label: "Yangi so'rov", hint: "Ruxsat, kasallik, ta'til", roles: ['owner', 'admin', 'manager'] },
   task_submitted: { label: 'Vazifa topshirildi', hint: 'Hisobot tekshiruvga kelganda', roles: ['owner', 'admin', 'manager', 'creator'] },
   task_overdue: { label: "Vazifa muddati o'tdi", hint: 'Muddat tugaganda', roles: ['owner', 'admin', 'manager', 'creator'] },

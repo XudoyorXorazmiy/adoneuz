@@ -14,3 +14,4 @@ export * from './payroll';
 export * from './settings';
 export * from './reports';
 export * from './inspection';
+export * from './terminal';

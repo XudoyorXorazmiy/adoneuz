@@ -17,12 +17,13 @@ import { absentDigest, attendanceTick } from '@/server/ticks';
 import { taskNotify, type TaskNotifyKind } from '@/server/task-notify';
 import { enrollFace } from '@/server/face';
 import { leaveNotify } from '@/server/leave';
+import { processDeviceEvent } from '@/server/terminal';
 import { needTenant, PermanentError, str, type JobOutcome, type JobRow } from './types';
 import type { NotifyEvent } from '@adone/core';
 
 export { PermanentError, type JobRow };
 
-export const JOB_TYPES = ['ping', 'tg_update', 'notify_members', 'notify_employee', 'attendance_tick', 'absent_digest', 'task_notify', 'face_enroll', 'leave_notify', 'deadline_notify', 'cleanup', 'daily_report'] as const;
+export const JOB_TYPES = ['ping', 'tg_update', 'notify_members', 'notify_employee', 'attendance_tick', 'absent_digest', 'task_notify', 'face_enroll', 'leave_notify', 'deadline_notify', 'cleanup', 'daily_report', 'device_event'] as const;
 export type JobType = (typeof JOB_TYPES)[number];
 
 type Handler = (job: JobRow) => Promise<JobOutcome>;
@@ -69,6 +70,12 @@ export const HANDLERS: Record<JobType, Handler> = {
   },
   async attendance_tick(job) {
     return attendanceTick(needTenant(job));
+  },
+  /** Face ID terminalidan kelgan o'tish → davomat (server/terminal.ts). */
+  async device_event(job) {
+    const id = str(job.payload.id);
+    if (!id) throw new PermanentError('payload noto‘g‘ri');
+    return processDeviceEvent(needTenant(job), id);
   },
   async task_notify(job) {
     const taskId = str(job.payload.taskId);

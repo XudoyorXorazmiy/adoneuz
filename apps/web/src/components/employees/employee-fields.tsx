@@ -5,7 +5,7 @@ import { Segmented } from '@/components/settings/ui';
 type Opt = { id: string; name: string };
 export type EmployeeFormValue = {
   id: string; fullName: string; phone: string | null; position: string | null; departmentId: string | null; branchId: string | null;
-  scheduleId: string | null; payType: 'monthly' | 'hourly' | 'daily'; payRate: number;
+  scheduleId: string | null; payType: 'monthly' | 'hourly' | 'daily'; payRate: number; deviceCode: string | null;
 };
 
 /** `showPay` — faqat `payroll` ruxsati bor rol (egasi, admin): menejer stavkani ko'rmaydi ham, yozmaydi ham (§4). */
@@ -31,6 +31,9 @@ export function EmployeeFields({ e, options, showPay = true }: { e?: EmployeeFor
         <Field label="Filial">{select('branchId', e?.branchId, options.branches, '— tanlanmagan —')}</Field>
       </div>
       <Field label="Ish jadvali" hint="Jadvalsiz xodimga kechikish hisoblanmaydi.">{select('scheduleId', e?.scheduleId, options.schedules, '— jadvalsiz —')}</Field>
+      {e && <Field label="Terminal raqami" hint="Face ID terminalida shu xodim kiritilgan raqam. Terminal bo'lmasa bo'sh qoldiring.">
+        <input name="deviceCode" defaultValue={e.deviceCode ?? ''} placeholder="1001" inputMode="numeric" maxLength={16} className="input tnum" />
+      </Field>}
       {showPay && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
           <span className="text-[13px] font-semibold">Ish haqi turi</span>

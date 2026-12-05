@@ -55,4 +55,5 @@ export const REASON_LABELS: Record<string, string> = {
   other_device: 'Boshqa qurilmadan',
   no_branch: 'Filial biriktirilmagan',
   forgot_checkout: '«Ketdim» bosilmagan — avto-yopildi',
+  device_clock: 'Terminal soati oldinda — server vaqti olindi',
 };
