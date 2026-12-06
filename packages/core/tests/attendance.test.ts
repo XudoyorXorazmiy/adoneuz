@@ -273,3 +273,30 @@ test('chiqib-qaytgan vaqt tanaffus hisobiga o‘tadi (ikki marta ayirilmaydi)', 
   // 2 soatga chiqdi: 7:00, tanaffus ayirilmaydi
   assert.equal(computeDay({ events: [ev('1', 'check_in', '09:00'), ev('2', 'check_out', '12:00'), ev('3', 'check_in', '14:00'), ev('4', 'check_out', '18:00')], shift, now }).workedMinutes, 420);
 });
+
+test('avto-yopish: smenadan keyin kirgan xodim smena oxirida yopilmaydi (takroriy yopish xatosi)', () => {
+  const d = '2026-12-06';
+  const shift = shiftFor({ ...base, weekdays: [1, 2, 3, 4, 5, 6, 7], startTime: '08:00', endTime: '20:00' }, d, TZ)!;
+  const st = { autoCloseHours: 0, freeAutoCloseHours: 16 };
+  // Jonli holat (06.12): terminalda 20:47 da kirdi, smena 20:00 da tugagan. Oldin: yopish 20:00 ga yozilib, kun ochiq qolardi.
+  const late = [ev('check_in', at(d, '20:47'))];
+  assert.equal(autoCloseDue({ events: late, shift, now: at(d, '20:50'), settings: st }), null);
+  assert.equal(autoCloseDue({ events: late, shift, now: at('2026-12-07', '12:46'), settings: st }), null);
+  const due = autoCloseDue({ events: late, shift, now: at('2026-12-07', '12:47'), settings: st })!;
+  assert.equal(due.at.toISOString(), at('2026-12-07', '12:47').toISOString());
+  // Yopish yozuvi kirishdan keyin tushadi — kun haqiqatda yopiladi va qayta yopilmaydi
+  const closed = [...late, ev('auto_close', due.at)];
+  assert.equal(computeDay({ events: closed, shift, now: at('2026-12-07', '13:00') }).open, false);
+  assert.equal(autoCloseDue({ events: closed, shift, now: at('2026-12-07', '13:00'), settings: st }), null);
+  // Kunduzgi kirish-chiqishdan keyin kechqurun qaytgan: faqat oxirgi (ochiq) kirish hisobga olinadi
+  const back = [ev('check_in', at(d, '08:05')), ev('check_out', at(d, '19:00')), ev('check_in', at(d, '21:10'))];
+  assert.equal(autoCloseDue({ events: back, shift, now: at(d, '23:00'), settings: st }), null);
+  // autoCloseHours 3: smena tugagach, lekin yopilish vaqtidan (23:00) oldin kirgan — 23:00 da yopiladi, vaqt kirishdan keyin
+  const mid = [ev('check_in', at(d, '21:00'))];
+  const st3 = { ...st, autoCloseHours: 3 };
+  assert.equal(autoCloseDue({ events: mid, shift, now: at(d, '22:59'), settings: st3 }), null);
+  assert.equal(autoCloseDue({ events: mid, shift, now: at(d, '23:00'), settings: st3 })!.at.toISOString(), at(d, '23:00').toISOString());
+  // Bekor qilingan kirish ochiq kirish emas
+  const first = ev('check_in', at(d, '20:47'));
+  assert.equal(autoCloseDue({ events: [first, ev('correction', at(d, '20:51'), { meta: { action: 'void', target: first.id, reason: 'sinov' } })], shift, now: at('2026-12-07', '13:00'), settings: st }), null);
+});

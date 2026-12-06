@@ -100,10 +100,22 @@ export function isFirstCheckIn(eventsBefore: DayEvent[]): boolean {
 export function autoCloseDue(input: { events: DayEvent[]; shift: Shift | null; now: Date; settings: { autoCloseHours: number; freeAutoCloseHours: number } }): { at: Date } | null {
   const { events, shift, now, settings } = input;
   if (!computeDay({ events, shift, now }).open) return null;
-  const lastIn = [...events].reverse().find((x) => x.kind === 'check_in' && x.checkStatus !== 'rejected');
-  const closeAt = shift ? new Date(shift.end.getTime() + settings.autoCloseHours * 3600_000) : lastIn ? new Date(lastIn.at.getTime() + settings.freeAutoCloseHours * 3600_000) : null;
+  // Ochiq kirish — tuzatishlar qo'llangan ro'yxatdagi oxirgi kirish (bekor qilingan hodisa hisobga olinmaydi)
+  const lastIn = [...effectiveEvents(events)].reverse().find((x) => x.kind === 'check_in');
+  const free = (from: Date) => new Date(from.getTime() + settings.freeAutoCloseHours * 3600_000);
+  const shiftClose = shift ? new Date(shift.end.getTime() + settings.autoCloseHours * 3600_000) : null;
+  // Smenaning yopilish vaqtidan KEYIN kirgan (kechki qaytish, terminal): smena oxirida yopib bo'lmaydi — yopish yozuvi kirishdan
+  // oldinga tushib, kun ochiq qolaverardi va tick har aylanishda yana yozardi (2026-12-06, jonli tizimda 3 marta uchragan).
+  // Bunday kirish erkin grafik qoidasi bilan yopiladi: kirishdan freeAutoCloseHours keyin.
+  if (shiftClose && lastIn && lastIn.at.getTime() >= shiftClose.getTime()) {
+    const closeAt = free(lastIn.at);
+    return now < closeAt ? null : { at: closeAt };
+  }
+  const closeAt = shiftClose ?? (lastIn ? free(lastIn.at) : null);
   if (!closeAt || now < closeAt) return null;
-  return { at: shift ? shift.end : closeAt };
+  // Yopilish vaqti kirishdan oldin bo'lmasin (smena tugagach, lekin avto-yopishdan oldin kirgan)
+  const at = shift ? shift.end : closeAt;
+  return { at: lastIn && at.getTime() < lastIn.at.getTime() ? closeAt : at };
 }
 
 export function computeDay(input: { events: DayEvent[]; shift: Shift | null; now: Date; onLeave?: boolean; holiday?: boolean }): DayResult {
