@@ -16,6 +16,7 @@ badge
 bar_chart
 bedtime
 block
+business
 calendar_month
 calendar_today
 call
@@ -40,6 +41,7 @@ delete_forever
 description
 desktop_windows
 devices
+directions_car
 done
 donut_large
 download

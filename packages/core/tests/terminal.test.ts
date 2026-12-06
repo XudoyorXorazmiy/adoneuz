@@ -55,6 +55,49 @@ test('terminal: o‘tish — keldi, ketdi yoki hisobga olinmaydi', () => {
   assert.equal(terminalAction({ ...base, direction: 'auto', open: true, lastEventAt: new Date(at.getTime() - 121_000) }), 'check_out');
 });
 
+// Haqiqiy hodisa, 2026-12-06: terminalda «Ish yuzasidan chiqish» tugmasi bosilgan
+const BUTTON = { ...PASS, dateTime: '2026-12-06T21:35:43+05:00', AccessControllerEvent: { ...PASS.AccessControllerEvent, serialNo: 363, frontSerialNo: 362, attendanceStatus: 'breakOut', label: 'Ish yuzasidan chiqish' } };
+
+test('terminal: ekrandagi tugma o‘qiladi', () => {
+  assert.equal(parseHikEvent(BUTTON).button, 'breakOut');
+  assert.equal(isHikPass(parseHikEvent(BUTTON)), true);
+  assert.equal(parseHikEvent(PASS).button, null); // tugmasiz o'tish
+  for (const [raw, want] of [['checkIn', 'checkIn'], ['checkOut', 'checkOut'], ['breakIn', 'breakIn'], ['overtimeIn', null], ['', null], [5, null]] as const) {
+    assert.equal(parseHikEvent({ ...BUTTON, AccessControllerEvent: { ...BUTTON.AccessControllerEvent, attendanceStatus: raw } }).button, want);
+  }
+  assert.equal(parseHikEvent(HEART).button, null);
+});
+
+test('terminal: tugma — keldim/ketdim va ish yuzasidan chiqish', () => {
+  const at = new Date('2026-12-07T08:00:00Z');
+  const base = { at, lastEventAt: null, autoClosed: false, direction: 'auto' as const };
+  // «Keldim» / «Ketdim» yo'nalishni aniq aytadi — avto navbat ishlamaydi
+  assert.equal(terminalAction({ ...base, button: 'checkIn', open: false }), 'check_in');
+  assert.equal(terminalAction({ ...base, button: 'checkIn', open: true }), 'state');
+  assert.equal(terminalAction({ ...base, button: 'checkOut', open: true }), 'check_out');
+  assert.equal(terminalAction({ ...base, button: 'checkOut', open: false }), 'state');
+  assert.equal(terminalAction({ ...base, button: 'checkOut', open: false, autoClosed: true }), 'late_out');
+  // Tugma qurilma yo'nalishidan ustun
+  assert.equal(terminalAction({ ...base, direction: 'in', button: 'checkOut', open: true }), 'check_out');
+  assert.equal(terminalAction({ ...base, direction: 'out', button: 'checkIn', open: false }), 'check_in');
+  // Ish yuzasidan chiqish — faqat ishda bo'lgan odam uchun, kun yopilmaydi
+  assert.equal(terminalAction({ ...base, button: 'breakOut', open: true }), 'business_out');
+  assert.equal(terminalAction({ ...base, button: 'breakOut', open: false }), 'state');
+  assert.equal(terminalAction({ ...base, button: 'breakOut', open: true, onBusiness: true }), 'state'); // ikkinchi marta bosildi
+  // Qaytish: «Ishga qaytdim», adashib «Keldim» yoki tugmasiz — baribir qaytish (ketish emas)
+  assert.equal(terminalAction({ ...base, button: 'breakIn', open: true, onBusiness: true }), 'business_in');
+  assert.equal(terminalAction({ ...base, button: 'checkIn', open: true, onBusiness: true }), 'business_in');
+  assert.equal(terminalAction({ ...base, open: true, onBusiness: true }), 'business_in');
+  assert.equal(terminalAction({ ...base, direction: 'out', open: true, onBusiness: true }), 'check_out'); // faqat chiqish eshigi
+  // Ish yuzasidan chiqqan odam «Ketdim»ni bossa — kun yopiladi
+  assert.equal(terminalAction({ ...base, button: 'checkOut', open: true, onBusiness: true }), 'check_out');
+  // «Ishga qaytdim»: chiqmagan odam — hisobga olinmaydi; ishda bo'lmagan odam — kelish
+  assert.equal(terminalAction({ ...base, button: 'breakIn', open: true }), 'state');
+  assert.equal(terminalAction({ ...base, button: 'breakIn', open: false }), 'check_in');
+  // Takror o'tish tugma bilan ham tashlanadi
+  assert.equal(terminalAction({ ...base, button: 'breakOut', open: true, lastEventAt: new Date(at.getTime() - 20_000) }), 'debounced');
+});
+
 test('terminal: xodim raqami', () => {
   for (const ok of ['1', '1001', '0000000000000001']) assert.equal(isDeviceCode(ok), true);
   for (const bad of ['', 'a1', '1 2', '12345678901234567', '-1']) assert.equal(isDeviceCode(bad), false);

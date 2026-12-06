@@ -1,8 +1,8 @@
 import 'server-only';
 /** Davomat ko'rinishlari (panel). Hisob — core computeDay(); jurnal — attendance_events (append-only). */
 import { and, asc, eq, gte, inArray, lte, ne } from 'drizzle-orm';
-import { attendanceDays, attendanceEvents, branches, departments, employees, leavesOn, media, schedules, toRule, withTenant, type Tx } from '@adone/db';
-import { computeDay, localDate, monthDays, shiftFor, type DayResult, type DayStatus, type Shift } from '@adone/core';
+import { attendanceDays, attendanceEvents, branches, departments, deviceEvents, employees, leavesOn, media, schedules, toRule, withTenant, type Tx } from '@adone/db';
+import { computeDay, localDate, monthDays, shiftFor, terminalEventTime, type DayResult, type DayStatus, type Shift } from '@adone/core';
 import type { TenantUser } from '@/lib/auth/session';
 import { departmentScope, inScope, inTenant } from './scope';
 
@@ -23,6 +23,8 @@ export interface DayRow {
     lat: number | null; lng: number | null; isLive: boolean | null; mediaId: string | null; reasons: string[]; source: string; meta: Record<string, unknown> | null;
     faceScore: number | null;
   }>;
+  /** Terminalda «Ish yuzasidan chiqish» / «Ishga qaytdim» (davomat hodisasi emas — kun yopilmaydi) */
+  trips: Array<{ id: string; at: Date; dir: 'out' | 'in'; mediaId: string | null }>;
 }
 
 export interface DayFilter {
@@ -53,6 +55,18 @@ export async function listDay(user: TenantUser, f: DayFilter, tx0?: Tx): Promise
     const leave = await leavesOn(tx, f.date);
     const byEmp = new Map<string, typeof evs>();
     for (const e of evs) byEmp.set(e.employeeId, [...(byEmp.get(e.employeeId) ?? []), e]);
+    const biz = await tx
+      .select({ id: deviceEvents.id, employeeId: deviceEvents.employeeId, note: deviceEvents.note, eventAt: deviceEvents.eventAt, receivedAt: deviceEvents.receivedAt, mediaId: deviceEvents.mediaId })
+      .from(deviceEvents)
+      .where(and(eq(deviceEvents.workDate, f.date), eq(deviceEvents.status, 'business')));
+    const trips = new Map<string, DayRow['trips']>();
+    for (const b of biz) {
+      if (!b.employeeId) continue;
+      const list = trips.get(b.employeeId) ?? [];
+      list.push({ id: b.id, at: terminalEventTime(b.eventAt, b.receivedAt).at, dir: b.note === 'business_in' ? 'in' : 'out', mediaId: b.mediaId });
+      trips.set(b.employeeId, list);
+    }
+    for (const list of trips.values()) list.sort((a, b) => a.at.getTime() - b.at.getTime());
     const now = new Date();
     return emps.map(({ e, s, departmentName, branchName, branchRadiusM }) => {
       const list = byEmp.get(e.id) ?? [];
@@ -65,6 +79,7 @@ export async function listDay(user: TenantUser, f: DayFilter, tx0?: Tx): Promise
           isLive: x.isLiveLocation, mediaId: x.mediaId, reasons: x.reasons, source: x.source, meta: x.meta ?? null,
           faceScore: x.faceScore,
         })),
+        trips: trips.get(e.id) ?? [],
       };
     });
   });

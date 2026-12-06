@@ -10,8 +10,8 @@ const ACTION: Record<string, string> = { add_in: "kirish qo'shildi", add_out: "c
 const SOURCE: Record<string, string> = { bot: 'Bot', miniapp: 'Mini App', admin: 'Admin', terminal: 'Terminal' };
 
 /** Isbot kartochkalari (dizayn: qator ochilganda Keldi / Ketdi — selfi, mini xarita, masofa, yuz, GPS) + tuzatishlar jurnali. */
-export function EventList({ events, tz, radiusM, branchName }: { events: DayRow['events']; tz: string; radiusM: number | null; branchName: string | null }) {
-  if (events.length === 0) return <p className="m-0 text-[13px] text-muted">Bu kunda hodisa yo&apos;q.</p>;
+export function EventList({ events, trips = [], tz, radiusM, branchName }: { events: DayRow['events']; trips?: DayRow['trips']; tz: string; radiusM: number | null; branchName: string | null }) {
+  if (events.length === 0 && trips.length === 0) return <p className="m-0 text-[13px] text-muted">Bu kunda hodisa yo&apos;q.</p>;
   const proofs = events.filter((e) => e.kind !== 'correction');
   const fixes = events.filter((e) => e.kind === 'correction');
   return (
@@ -20,6 +20,25 @@ export function EventList({ events, tz, radiusM, branchName }: { events: DayRow[
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {proofs.map((e) => <Proof key={e.id} e={e} tz={tz} radiusM={radiusM} branchName={branchName} />)}
         </div>
+      )}
+      {trips.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {trips.map((t, i) => {
+            // Qaytishda — qancha vaqt tashqarida bo'lgani (oldingi chiqishdan)
+            const out = t.dir === 'in' && trips[i - 1]?.dir === 'out' ? trips[i - 1]!.at : null;
+            const away = out ? Math.max(1, Math.round((t.at.getTime() - out.getTime()) / 60_000)) : 0;
+            return (
+              <li key={t.id} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl bg-subtle px-3 py-2 text-[13px]">
+                <Icon name={t.dir === 'out' ? 'directions_car' : 'undo'} size={17} className="text-muted" />
+                <span className="tnum font-bold">{formatTime(t.at, tz)}</span>
+                <span className="font-semibold">{t.dir === 'out' ? 'Ish yuzasidan chiqdi' : 'Ish yuzasidan qaytdi'}</span>
+                {out && <span className="text-muted">{away >= 60 ? `${Math.floor(away / 60)} soat ${away % 60} daqiqa` : `${away} daqiqa`} tashqarida</span>}
+                <span className="text-muted">· Terminal</span>
+                {t.mediaId && <a href={`/api/media/${t.mediaId}`} target="_blank" rel="noreferrer" className="font-semibold text-primary">rasm</a>}
+              </li>
+            );
+          })}
+        </ul>
       )}
       {fixes.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-1.5 p-0">

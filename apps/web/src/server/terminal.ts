@@ -5,12 +5,14 @@ import 'server-only';
  *      saqlanadi, navbatga `device_event` qo'yiladi. Takror (terminal arxivni qayta yuborganda) — jim o'tkazib yuboriladi.
  *   2) `processDeviceEvent` (navbat): xodim terminal raqami bo'yicha topiladi, kelish/ketish yoziladi (core terminalAction),
  *      kun qayta hisoblanadi, rahbarlarga xabar (kechikdi; ish vaqtida chiqib qaytdi).
+ * Terminal ekranidagi tugma (`button`): «Keldim»/«Ketdim» yo'nalishni aniq aytadi; «Ish yuzasidan chiqish»/«Ishga qaytdim» davomat
+ * hodisasi YOZMAYDI — kun ochiq qoladi (vaqt ishlangan hisoblanadi), o'tish `business` holatida qoladi va rahbarlarga xabar ketadi.
  * Geozona tekshirilmaydi: terminal joyida mahkamlangan, filial qurilmadan olinadi. Qoidalar — packages/core/src/terminal.ts.
  */
 import { randomBytes } from 'node:crypto';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { attendanceEvents, autoClosedWorkday, currentWorkday, deviceEvents, devices, employees, rebuildDay, tenants, withPlatform, withTenant } from '@adone/db';
-import { effectiveEvents, formatTime, isFirstCheckIn, isHikPass, isHikUnknownFace, terminalAction, terminalEventTime, type DeviceDirection, type DeviceEventStatus, type HikEvent } from '@adone/core';
+import { effectiveEvents, formatTime, isFirstCheckIn, hikButton, isHikPass, isHikUnknownFace, terminalAction, terminalEventTime, type DeviceDirection, type DeviceEventStatus, type HikEvent } from '@adone/core';
 import { escHtml as esc } from '@/lib/task-text';
 import { closeOverdueWorkday } from '@/server/checkin';
 import { enqueue } from '@/server/jobs/enqueue';
@@ -61,7 +63,7 @@ export async function receiveHik(key: string, ev: HikEvent, picture: Buffer | nu
     const status: DeviceEventStatus = pass ? 'new' : isHikUnknownFace(ev) ? 'unknown_face' : 'other';
     const [row] = await tx.insert(deviceEvents).values({
       tenantId: device.tenantId, deviceId: device.id, serialNo, eventAt: ev.at, receivedAt, major: ev.major, sub: ev.sub,
-      employeeNo: ev.employeeNo, verifyMode: ev.verifyMode, status,
+      employeeNo: ev.employeeNo, verifyMode: ev.verifyMode, button: ev.button, status,
     }).onConflictDoNothing().returning({ id: deviceEvents.id });
     if (!row) return false; // parallel takror
     if (file) await tx.update(deviceEvents).set({ mediaId: await insertMedia(tx, file) }).where(eq(deviceEvents.id, row.id));
@@ -83,9 +85,9 @@ export async function processDeviceEvent(tenantId: string, deviceEventId: string
     if (!row) return { skip: 'hodisa topilmadi' };
     const { ev, d } = row;
     if (ev.status !== 'new') return { skip: `allaqachon: ${ev.status}` };
-    const done = async (status: DeviceEventStatus, note: string, patch: { employeeId?: string; attendanceEventId?: string } = {}): Promise<JobOutcome> => {
+    const done = async (status: DeviceEventStatus, note: string, patch: { employeeId?: string; attendanceEventId?: string; workDate?: string } = {}): Promise<JobOutcome> => {
       await tx.update(deviceEvents).set({ status, note, ...patch }).where(eq(deviceEvents.id, ev.id));
-      return status === 'matched' ? {} : { skip: note };
+      return status === 'matched' || status === 'business' ? {} : { skip: note };
     };
     const { at, clockAhead } = terminalEventTime(ev.eventAt, ev.receivedAt);
     // Terminal birinchi ulanishda butun arxivini yuboradi — qurilma qo'shilishidan oldingi o'tishlar davomatga kirmaydi
@@ -104,16 +106,40 @@ export async function processDeviceEvent(tenantId: string, deviceEventId: string
     const ac = wd.open ? null : await autoClosedWorkday(tx, e.id, at, tz);
     const evs = effectiveEvents(wd.events);
     const last = evs.at(-1) ?? null;
-    const action = terminalAction({ direction: d.direction as DeviceDirection, open: wd.open, autoClosed: !!ac, at, lastEventAt: last?.at ?? null });
+    // Ish yuzasidan chiqish/qaytish davomat hodisasi emas — oxirgi kirishdan keyingi shunday o'tish qurilma jurnalidan olinadi
+    const lastIn = wd.open ? evs.findLast((x) => x.kind === 'check_in') ?? null : null;
+    const evTime = sql`least(${deviceEvents.eventAt}, ${deviceEvents.receivedAt})`; // terminalEventTime bilan bir xil qoida
+    const [biz] = lastIn
+      ? await tx.select({ note: deviceEvents.note, eventAt: deviceEvents.eventAt, receivedAt: deviceEvents.receivedAt }).from(deviceEvents)
+        .where(and(eq(deviceEvents.employeeId, e.id), eq(deviceEvents.status, 'business'), sql`${evTime} >= ${lastIn.at.toISOString()}::timestamptz`)).orderBy(desc(evTime)).limit(1)
+      : [];
+    const bizAt = biz ? terminalEventTime(biz.eventAt, biz.receivedAt).at : null;
+    const onBusiness = biz?.note === 'business_out';
+    const button = hikButton(ev.button);
+    const lastEventAt = bizAt && (!last || bizAt.getTime() > last.at.getTime()) ? bizAt : last?.at ?? null;
+    const action = terminalAction({ direction: d.direction as DeviceDirection, button, open: wd.open, autoClosed: !!ac, onBusiness, at, lastEventAt });
     if (action === 'debounced') return done('debounced', 'takror o‘tish', { employeeId: e.id });
-    if (action === 'state') return done('state', d.direction === 'in' ? 'xodim allaqachon ishda' : 'xodim ishda emas', { employeeId: e.id });
+    if (action === 'state') return done('state', !wd.open ? 'xodim ishda emas' : onBusiness ? 'xodim allaqachon ish yuzasidan chiqqan' : 'xodim allaqachon ishda', { employeeId: e.id });
+    const isFresh = now.getTime() - at.getTime() <= FRESH_MS;
+    if (action === 'business_out' || action === 'business_in') {
+      // Kun yopilmaydi: vaqt ishlangan hisoblanadi. Faqat qayd (davomat sahifasida ko'rinadi) va rahbarlarga xabar
+      if (isFresh) {
+        const away = bizAt ? Math.max(1, Math.round((at.getTime() - bizAt.getTime()) / 60_000)) : 0;
+        const long = away >= 60 ? `${Math.floor(away / 60)} soat ${away % 60} daqiqa` : `${away} daqiqa`;
+        const msg = action === 'business_out'
+          ? `🚗 <b>${esc(e.fullName)}</b> ish yuzasidan chiqdi: ${formatTime(at, tz)} (terminal).`
+          : `↩️ <b>${esc(e.fullName)}</b> ish yuzasidan qaytdi: ${formatTime(bizAt!, tz)} da chiqqan, ${formatTime(at, tz)} da qaytdi (${long}).`;
+        await queueNotifyMembers(tx, tenantId, msg, e.departmentId, 'away', '/tg');
+      }
+      return done('business', action, { employeeId: e.id, workDate: wd.date });
+    }
 
     const workDate = action === 'late_out' ? ac!.date : wd.date;
     const base = {
       tenantId, employeeId: e.id, workDate, branchId: d.branchId ?? e.branchId, source: 'terminal' as const, mediaId: ev.mediaId,
       checkStatus: 'ok' as const, reasons: clockAhead ? ['device_clock'] : [],
     };
-    const meta = { deviceId: d.id, deviceEventId: ev.id };
+    const meta = { deviceId: d.id, deviceEventId: ev.id, ...(button ? { button } : {}) };
     let attendanceEventId: string;
     if (action === 'late_out') {
       // Kun smena oxirida avto-yopilgan, xodim keyinroq chiqdi — haqiqiy chiqish vaqti (botdagi «qo'shimcha ishladim» bilan bir xil yozuv)
@@ -127,7 +153,7 @@ export async function processDeviceEvent(tenantId: string, deviceEventId: string
     const day = await rebuildDay(tx, { tenantId, employeeId: e.id, workDate, tz, now });
 
     // Rahbarlarga xabar — faqat yangi hodisa uchun (uzilishdan keyin kelgan eski o'tishlar xabar yog'dirmasin)
-    if (action === 'check_in' && now.getTime() - at.getTime() <= FRESH_MS) {
+    if (action === 'check_in' && isFresh) {
       if (day.lateMinutes > 0 && isFirstCheckIn(wd.events)) {
         await queueNotifyMembers(tx, tenantId, `⏰ <b>${esc(e.fullName)}</b> kechikdi: ${day.lateMinutes} daqiqa (keldi ${formatTime(at, tz)}, terminal).`, e.departmentId, 'late', '/tg');
       }
@@ -140,7 +166,7 @@ export async function processDeviceEvent(tenantId: string, deviceEventId: string
         await queueNotifyMembers(tx, tenantId, `🚪 <b>${esc(e.fullName)}</b> ish vaqtida chiqib ketdi: ${formatTime(out, tz)} da chiqdi, ${formatTime(at, tz)} da qaytdi (${long}).`, e.departmentId, 'away', '/tg');
       }
     }
-    return done('matched', action, { employeeId: e.id, attendanceEventId });
+    return done('matched', action, { employeeId: e.id, attendanceEventId, workDate });
   });
 }
 

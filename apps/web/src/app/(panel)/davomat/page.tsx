@@ -181,7 +181,7 @@ export default async function AttendancePage({ searchParams }: PageProps<'/davom
                         }} />
                     </summary>
                     <div className="pt-3.5 pr-1 pb-[18px] pl-12 max-sm:pl-1">
-                      <EventList events={r.events} tz={tz} radiusM={r.branchRadiusM} branchName={r.branchName} />
+                      <EventList events={r.events} trips={r.trips} tz={tz} radiusM={r.branchRadiusM} branchName={r.branchName} />
                     </div>
                   </details>
                 );

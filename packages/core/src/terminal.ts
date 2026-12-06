@@ -13,11 +13,12 @@ export const DEVICE_DIRECTION_LABELS: Record<DeviceDirection, string> = {
 };
 
 /** Qurilma hodisasining taqdiri (device_events.status). */
-export const DEVICE_EVENT_STATUSES = ['new', 'matched', 'unmatched', 'unknown_face', 'debounced', 'state', 'old', 'other'] as const;
+export const DEVICE_EVENT_STATUSES = ['new', 'matched', 'business', 'unmatched', 'unknown_face', 'debounced', 'state', 'old', 'other'] as const;
 export type DeviceEventStatus = (typeof DEVICE_EVENT_STATUSES)[number];
 export const DEVICE_EVENT_STATUS_LABELS: Record<DeviceEventStatus, string> = {
   new: 'Navbatda',
   matched: 'Yozildi',
+  business: 'Ish yuzasidan chiqish / qaytish',
   unmatched: 'Raqam xodimga biriktirilmagan',
   unknown_face: 'Yuz tanilmadi',
   debounced: 'Takror o‘tish (2 daqiqa ichida)',
@@ -25,6 +26,18 @@ export const DEVICE_EVENT_STATUS_LABELS: Record<DeviceEventStatus, string> = {
   old: 'Qurilma ulanishidan oldingi',
   other: 'Davomatga tegishli emas',
 };
+
+/**
+ * Terminal ekranidagi tugma (Hikvision «Platform Attendance», `attendanceStatus`; 2026-12-06 sinovi — reja §11):
+ * checkIn «Keldim», checkOut «Ketdim», breakOut «Ish yuzasidan chiqish», breakIn «Ishga qaytdim». Tugma nomlari terminalda
+ * o'zgartiriladi, lekin qiymatlar shu. Boshqa qiymat (overtimeIn/Out) yoki tugmasiz o'tish — null (avto qoida).
+ */
+export const HIK_BUTTONS = ['checkIn', 'checkOut', 'breakOut', 'breakIn'] as const;
+export type HikButton = (typeof HIK_BUTTONS)[number];
+export const HIK_BUTTON_LABELS: Record<HikButton, string> = {
+  checkIn: 'Keldim', checkOut: 'Ketdim', breakOut: 'Ish yuzasidan chiqish', breakIn: 'Ishga qaytdim',
+};
+export const hikButton = (v: unknown): HikButton | null => ((HIK_BUTTONS as readonly unknown[]).includes(v) ? (v as HikButton) : null);
 
 export interface HikEvent {
   type: 'heartbeat' | 'access' | 'other';
@@ -41,6 +54,8 @@ export interface HikEvent {
   /** Terminaldagi xodim raqami (`employeeNoString`). */
   employeeNo: string | null;
   verifyMode: string | null;
+  /** Xodim terminalda bosgan tugma (bo'lmasa null). */
+  button: HikButton | null;
 }
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 64) : typeof v === 'number' && Number.isFinite(v) ? String(v) : null);
@@ -52,13 +67,13 @@ export function parseHikEvent(raw: unknown): HikEvent {
   const a = j.AccessControllerEvent && typeof j.AccessControllerEvent === 'object' ? (j.AccessControllerEvent as Record<string, unknown>) : null;
   const d = typeof j.dateTime === 'string' ? new Date(j.dateTime) : null;
   const base = { at: d && !Number.isNaN(d.getTime()) ? d : null, deviceSerial: text(j.shortSerialNumber), mac: text(j.macAddress) };
-  const none = { major: null, sub: null, serialNo: null, frontSerialNo: null, employeeNo: null, verifyMode: null };
+  const none = { major: null, sub: null, serialNo: null, frontSerialNo: null, employeeNo: null, verifyMode: null, button: null };
   if (j.eventType === 'heartBeat') return { type: 'heartbeat', ...base, ...none };
   if (j.eventType !== 'AccessControllerEvent' || !a) return { type: 'other', ...base, ...none };
   return {
     type: 'access', ...base,
     major: int(a.majorEventType), sub: int(a.subEventType), serialNo: int(a.serialNo), frontSerialNo: int(a.frontSerialNo),
-    employeeNo: text(a.employeeNoString), verifyMode: text(a.currentVerifyMode),
+    employeeNo: text(a.employeeNoString), verifyMode: text(a.currentVerifyMode), button: hikButton(a.attendanceStatus),
   };
 }
 
@@ -79,21 +94,33 @@ export function terminalEventTime(deviceAt: Date | null, receivedAt: Date): { at
 /** Shu oraliqdagi ikkinchi o'tish hisobga olinmaydi (xodim terminal oldida turib ikki marta tanilishi). */
 export const TERMINAL_DEBOUNCE_MS = 2 * 60_000;
 
-export type TerminalAction = 'check_in' | 'check_out' | 'late_out' | 'debounced' | 'state';
+export type TerminalAction = 'check_in' | 'check_out' | 'late_out' | 'business_out' | 'business_in' | 'debounced' | 'state';
 
 /**
  * O'tish nimani anglatadi.
+ *   button      — terminalda bosilgan tugma: «Keldim»/«Ketdim» yo'nalishni aniq aytadi (qurilma sozlamasidan ustun);
+ *                 «Ish yuzasidan chiqish»/«Ishga qaytdim» — ish kuni yopilmaydi (vaqt ishlangan hisoblanadi), faqat qayd va xabar;
  *   open        — xodim hozir ishda (ochiq kirish bor);
+ *   onBusiness  — xodim ish yuzasidan chiqqan va hali qaytmagan;
  *   autoClosed  — kun smena oxirida avto-yopilgan va xodim endi chiqmoqda (core lateCheckout 'auto_closed') → haqiqiy chiqish vaqti
  *                 yoziladi (`late_out`: avto-yopish bekor + chiqish qo'shiladi);
- *   lastEventAt — shu ish kunidagi oxirgi kirish/chiqish vaqti (takror o'tishni tashlash uchun).
+ *   lastEventAt — shu ish kunidagi oxirgi kirish/chiqish yoki ish yuzasidan o'tish vaqti (takror o'tishni tashlash uchun).
+ * Noto'g'ri tugma bosilsa ham xodim yo'qolmaydi: ishda bo'lmagan odam «Ishga qaytdim»ni bossa — kelish; ish yuzasidan chiqqan
+ * odam «Keldim»ni bossa yoki tugmasiz o'tsa — qaytish (ketish emas).
  */
-export function terminalAction(input: { direction: DeviceDirection; open: boolean; autoClosed: boolean; at: Date; lastEventAt: Date | null }): TerminalAction {
+export function terminalAction(input: {
+  direction: DeviceDirection; button?: HikButton | null; open: boolean; autoClosed: boolean; onBusiness?: boolean; at: Date; lastEventAt: Date | null;
+}): TerminalAction {
   if (input.lastEventAt && Math.abs(input.at.getTime() - input.lastEventAt.getTime()) < TERMINAL_DEBOUNCE_MS) return 'debounced';
-  if (input.direction === 'in') return input.open ? 'state' : 'check_in';
+  const b = input.button ?? null;
+  const away = input.open && !!input.onBusiness;
+  if (b === 'breakOut') return input.open && !away ? 'business_out' : 'state';
+  const direction: DeviceDirection = b === 'checkIn' || b === 'breakIn' ? 'in' : b === 'checkOut' ? 'out' : input.direction;
+  if (away && direction !== 'out') return 'business_in';
+  if (direction === 'in') return input.open ? 'state' : 'check_in';
   if (input.open) return 'check_out';
   if (input.autoClosed) return 'late_out';
-  return input.direction === 'out' ? 'state' : 'check_in';
+  return direction === 'out' ? 'state' : 'check_in';
 }
 
 /** Terminaldagi xodim raqami: 1–16 ta raqam (Hikvision `employeeNo`). */

@@ -305,13 +305,20 @@ export const deviceEvents = pgTable(
     sub: integer(),
     employeeNo: text(),
     verifyMode: text(),
+    /** Terminalda bosilgan tugma (core HIK_BUTTONS); tugmasiz o'tish — null */
+    button: text(),
     mediaId: uuid().references(() => media.id, { onDelete: 'set null' }),
     /** core DEVICE_EVENT_STATUSES */
     status: text().notNull().default('new'),
     employeeId: uuid().references(() => employees.id, { onDelete: 'set null' }),
     attendanceEventId: uuid().references(() => attendanceEvents.id, { onDelete: 'set null' }),
+    /** Hodisa tegishli ish kuni (ishlov berilganda; «ish yuzasidan chiqish»ni kun ichida ko'rsatish uchun) */
+    workDate: date(),
     note: text(),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex('device_events_serial_uq').on(t.deviceId, t.serialNo), index('device_events_tenant_idx').on(t.tenantId, t.status, t.receivedAt)],
+  (t) => [
+    uniqueIndex('device_events_serial_uq').on(t.deviceId, t.serialNo), index('device_events_tenant_idx').on(t.tenantId, t.status, t.receivedAt),
+    index('device_events_day_idx').on(t.tenantId, t.workDate, t.employeeId),
+  ],
 );
