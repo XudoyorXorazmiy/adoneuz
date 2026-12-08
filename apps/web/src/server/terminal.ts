@@ -7,18 +7,19 @@ import 'server-only';
  *      kun qayta hisoblanadi, rahbarlarga xabar (kechikdi; ish vaqtida chiqib qaytdi).
  * Terminal ekranidagi tugma (`button`): «Keldim»/«Ketdim» yo'nalishni aniq aytadi; «Ish yuzasidan chiqish»/«Ishga qaytdim» davomat
  * hodisasi YOZMAYDI — kun ochiq qoladi (vaqt ishlangan hisoblanadi), o'tish `business` holatida qoladi va rahbarlarga xabar ketadi.
+ * Xodimning o'ziga botda tasdiq boradi (botdagi «Keldim» kabi): keldi/ketdi/chiqdi/qaytdi va noto'g'ri tugma — faqat yangi o'tishda.
  * Geozona tekshirilmaydi: terminal joyida mahkamlangan, filial qurilmadan olinadi. Qoidalar — packages/core/src/terminal.ts.
  */
 import { randomBytes } from 'node:crypto';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { attendanceEvents, autoClosedWorkday, currentWorkday, deviceEvents, devices, employees, rebuildDay, tenants, withPlatform, withTenant } from '@adone/db';
-import { effectiveEvents, formatTime, isFirstCheckIn, hikButton, isHikPass, isHikUnknownFace, terminalAction, terminalEventTime, type DeviceDirection, type DeviceEventStatus, type HikEvent } from '@adone/core';
+import { effectiveEvents, formatMinutes, formatTime, isFirstCheckIn, hikButton, isHikPass, isHikUnknownFace, terminalAction, terminalEventTime, type DeviceDirection, type DeviceEventStatus, type HikEvent } from '@adone/core';
 import { escHtml as esc } from '@/lib/task-text';
 import { closeOverdueWorkday } from '@/server/checkin';
 import { enqueue } from '@/server/jobs/enqueue';
 import type { JobOutcome } from '@/server/jobs/types';
 import { insertMedia, writeMediaFile } from '@/server/media';
-import { queueNotifyMembers } from '@/server/notify';
+import { queueNotifyEmployee, queueNotifyMembers } from '@/server/notify';
 
 /** Kechikib kelgan (uzilishdan keyingi) hodisa uchun rahbarga xabar yuborilmaydi — faqat shu oraliqdagi yangi hodisalar. */
 const FRESH_MS = 10 * 60_000;
@@ -119,8 +120,18 @@ export async function processDeviceEvent(tenantId: string, deviceEventId: string
     const lastEventAt = bizAt && (!last || bizAt.getTime() > last.at.getTime()) ? bizAt : last?.at ?? null;
     const action = terminalAction({ direction: d.direction as DeviceDirection, button, open: wd.open, autoClosed: !!ac, onBusiness, at, lastEventAt });
     if (action === 'debounced') return done('debounced', 'takror o‘tish', { employeeId: e.id });
-    if (action === 'state') return done('state', !wd.open ? 'xodim ishda emas' : onBusiness ? 'xodim allaqachon ish yuzasidan chiqqan' : 'xodim allaqachon ishda', { employeeId: e.id });
     const isFresh = now.getTime() - at.getTime() <= FRESH_MS;
+    const tell = (text: string) => (isFresh ? queueNotifyEmployee(tx, tenantId, e.id, text) : Promise.resolve());
+    if (action === 'state') {
+      const note = !wd.open ? 'xodim ishda emas' : onBusiness ? 'xodim allaqachon ish yuzasidan chiqqan' : 'xodim allaqachon ishda';
+      // Noto'g'ri tugma — xodim nima bo'lganini bilsin (aks holda «terminal ishlamadi» deb o'ylaydi)
+      await tell(!wd.open
+        ? `⚠️ Terminal: ${formatTime(at, tz)} dagi o'tish qabul qilinmadi — siz hali «Keldim» qilmagansiz. Kelganingizda «Keldim» tugmasini bosing.`
+        : onBusiness
+          ? `⚠️ Terminal: siz allaqachon ish yuzasidan chiqqansiz. Qaytganda «Ishga qaytdim» tugmasini bosing.`
+          : `⚠️ Terminal: siz allaqachon ishdasiz — ${formatTime(at, tz)} dagi o'tish qayta yozilmadi. Ketayotganda «Ketdim» tugmasini bosing.`);
+      return done('state', note, { employeeId: e.id });
+    }
     if (action === 'business_out' || action === 'business_in') {
       // Kun yopilmaydi: vaqt ishlangan hisoblanadi. Faqat qayd (davomat sahifasida ko'rinadi) va rahbarlarga xabar
       if (isFresh) {
@@ -130,6 +141,9 @@ export async function processDeviceEvent(tenantId: string, deviceEventId: string
           ? `🚗 <b>${esc(e.fullName)}</b> ish yuzasidan chiqdi: ${formatTime(at, tz)} (terminal).`
           : `↩️ <b>${esc(e.fullName)}</b> ish yuzasidan qaytdi: ${formatTime(bizAt!, tz)} da chiqqan, ${formatTime(at, tz)} da qaytdi (${long}).`;
         await queueNotifyMembers(tx, tenantId, msg, e.departmentId, 'away', '/tg');
+        await tell(action === 'business_out'
+          ? `🚗 Ish yuzasidan chiqish qayd etildi · <b>${formatTime(at, tz)}</b>\nIsh kuningiz davom etyapti. Qaytganda terminalda «Ishga qaytdim» tugmasini bosing.`
+          : `↩️ Qaytdingiz · <b>${formatTime(at, tz)}</b> (tashqarida ${long}).`);
       }
       return done('business', action, { employeeId: e.id, workDate: wd.date });
     }
@@ -151,6 +165,12 @@ export async function processDeviceEvent(tenantId: string, deviceEventId: string
       attendanceEventId = r!.id;
     }
     const day = await rebuildDay(tx, { tenantId, employeeId: e.id, workDate, tz, now });
+    // Xodimga tasdiq (botdagi «Keldim»/«Ketdim» javobi bilan bir xil ma'no)
+    if (action === 'check_in') {
+      await tell(`✅ Keldingiz · <b>${formatTime(at, tz)}</b> (terminal)${day.lateMinutes > 0 && isFirstCheckIn(wd.events) ? `\n⚠️ Kechikdingiz: ${day.lateMinutes} daqiqa` : ''}\n\nYaxshi ish kuni!`);
+    } else {
+      await tell(`🏁 Ketish qayd etildi · <b>${formatTime(at, tz)}</b> (terminal)\nBugun ishladingiz: <b>${formatMinutes(day.workedMinutes)}</b>. Rahmat!`);
+    }
 
     // Rahbarlarga xabar — faqat yangi hodisa uchun (uzilishdan keyin kelgan eski o'tishlar xabar yog'dirmasin)
     if (action === 'check_in' && isFresh) {
