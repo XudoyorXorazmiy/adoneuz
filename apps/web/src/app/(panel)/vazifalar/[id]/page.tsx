@@ -104,6 +104,12 @@ export default async function TaskPage({ params }: PageProps<'/vazifalar/[id]'>)
                   <FormDrawer trigger={<><Icon name="block" size={18} />Bekor qilish</>} triggerClass="btn-danger ml-auto" title="Vazifani bekor qilish" subtitle="Vazifa o'chirilmaydi — «Bekor qilindi» bo'lib qoladi" action={transitionTaskAction} submitLabel="Bekor qilish">
                     {hidden}<input type="hidden" name="to" value="cancelled" />
                     <Field label="Sabab" required><textarea name="comment" rows={2} required maxLength={1000} className="input h-auto py-2.5" /></Field>
+                    {d.template?.isActive && (
+                      <label className="flex items-start gap-2.5 text-sm">
+                        <input type="checkbox" name="stopTemplate" value={d.template.id} defaultChecked className="mt-0.5 size-4" />
+                        <span>Takrorlashni ham to&apos;xtatish<br /><span className="text-xs text-muted">{describeRecurrence(d.template.recurrence)} — ertadan yangi nusxa yaratilmaydi</span></span>
+                      </label>
+                    )}
                   </FormDrawer>
                 )}
               </div>

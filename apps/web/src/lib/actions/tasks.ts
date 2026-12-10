@@ -74,6 +74,9 @@ export async function transitionTaskAction(_p: FormState, f: FormData): Promise<
     }),
   );
   if ('error' in res) return { error: res.error };
+  // Bekor qilishda «takrorlashni ham to'xtatish» belgilangan bo'lsa — shablon ham to'xtaydi (2026-12-10)
+  const tplId = str(f, 'stopTemplate');
+  if (to === 'cancelled' && isUuid(tplId)) await stopTemplate(user, tplId);
   done(`/vazifalar/${taskId}`);
   return { ok: 'Saqlandi' };
 }
@@ -99,6 +102,11 @@ export async function stopTemplateAction(f: FormData): Promise<void> {
   const user = await assertArea('tasks');
   const id = str(f, 'id');
   if (!isUuid(id)) return;
+  await stopTemplate(user, id);
+  done();
+}
+
+async function stopTemplate(user: Awaited<ReturnType<typeof assertArea>>, id: string): Promise<void> {
   await withTenant(user.tenantId, async (tx) => {
     const scope = await departmentScope(tx, user);
     const [t] = await tx.select().from(taskTemplates).where(eq(taskTemplates.id, id)).limit(1);
@@ -106,7 +114,6 @@ export async function stopTemplateAction(f: FormData): Promise<void> {
     await tx.update(taskTemplates).set({ isActive: false }).where(eq(taskTemplates.id, id));
     await tx.insert(auditLog).values({ tenantId: user.tenantId, userId: user.id, action: 'task_template.stop', entity: 'task_template', entityId: id });
   });
-  done();
 }
 
 /** Muddatni uzaytirish so'rovi — rahbar qarori (vazifa sahifasi). Ruxsat va CAS — server/deadline.ts. */

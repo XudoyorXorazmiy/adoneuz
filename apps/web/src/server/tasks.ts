@@ -84,8 +84,10 @@ export async function createTasks(tx: Tx, input: CreateInput): Promise<{ batchId
     if (input.report) await insertReport(tx, input.tenantId, id, input.report);
     // Berilgan vazifa — ijrochiga (xodim yoki panel a'zosi) Telegram xabari va eslatmalar
     if (input.source === 'assigned') {
-      await enqueue(tx, input.tenantId, 'task_notify', { taskId: id, kind: 'assigned' }, { maxAttempts: 5 });
-      await scheduleReminders(tx, input.tenantId, id, input.dueAt, tz);
+      // Takrorlanuvchi vazifa yarim tunda yaratiladi — xabar va «qabul qilinmadi» eslatmasi tinch vaqt tugagach (2026-12-10, Mudom shikoyati)
+      const sendAt = input.templateId ? (await quietSendAt(tx, now, tz)) : now;
+      await enqueue(tx, input.tenantId, 'task_notify', { taskId: id, kind: 'assigned' }, { maxAttempts: 5, delaySec: Math.max(0, Math.round((sendAt.getTime() - now.getTime()) / 1000)) });
+      await scheduleReminders(tx, input.tenantId, id, input.dueAt, tz, { base: sendAt });
     }
     if (status === 'submitted') {
       await enqueue(tx, input.tenantId, 'task_notify', { taskId: id, kind: 'submitted' }, { maxAttempts: 5 });
@@ -107,16 +109,22 @@ async function insertReport(tx: Tx, tenantId: string, taskId: string, r: ReportI
  * Eslatmalar (§7, Sozlamalar → Vazifalar): N daqiqada qabul qilinmasa, muddatga 1 soat qolganda, muddat o'tganda.
  * Tinch vaqtda (standart 22:00–08:00) — ertalabga.
  */
-async function scheduleReminders(tx: Tx, tenantId: string, taskId: string, dueAt: Date | null, tz: string, opts: { onlyDue?: boolean; keySuffix?: string } = {}) {
+/** Avtomatik (shablondan) xabar vaqti: tinch vaqt ichida bo'lsa — uning tugashiga. */
+async function quietSendAt(tx: Tx, at: Date, tz: string): Promise<Date> {
+  return outsideQuietHours(at, tz, (await readSettings(tx)).quietHours);
+}
+
+async function scheduleReminders(tx: Tx, tenantId: string, taskId: string, dueAt: Date | null, tz: string, opts: { onlyDue?: boolean; keySuffix?: string; base?: Date } = {}) {
   const { reminders: r, quietHours } = await readSettings(tx);
   const now = Date.now();
+  const base = Math.max(now, opts.base?.getTime() ?? now);
   const at = (d: Date, kind: string) => {
     const when = outsideQuietHours(d, tz, quietHours).getTime();
     return enqueue(tx, tenantId, 'task_notify', { taskId, kind }, { delaySec: Math.max(0, Math.round((when - now) / 1000)), maxAttempts: 2, dedupeKey: `tr:${kind}:${taskId}${opts.keySuffix ?? ''}` });
   };
-  if (r.notAccepted && !opts.onlyDue) await at(new Date(now + r.notAcceptedMin * MINUTE), 'not_accepted');
+  if (r.notAccepted && !opts.onlyDue) await at(new Date(base + r.notAcceptedMin * MINUTE), 'not_accepted');
   if (dueAt) {
-    if (r.dueSoon && dueAt.getTime() - 60 * MINUTE > now + 5 * MINUTE) await at(new Date(dueAt.getTime() - 60 * MINUTE), 'due_soon');
+    if (r.dueSoon && dueAt.getTime() - 60 * MINUTE > base + 5 * MINUTE) await at(new Date(dueAt.getTime() - 60 * MINUTE), 'due_soon');
     if (r.overdue) await at(new Date(Math.max(dueAt.getTime() + MINUTE, now + MINUTE)), 'overdue');
   }
 }
