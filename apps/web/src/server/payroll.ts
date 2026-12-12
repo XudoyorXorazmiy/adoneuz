@@ -6,7 +6,7 @@ import 'server-only';
  */
 import { and, asc, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
 import {
-  attendanceDays, auditLog, departments, employees, payRules, payrollLines, payrollPeriods, schedules, taskBatches, tasks, tenants, toRule, users,
+  attendanceDays, auditLog, branches, departments, employees, payRules, payrollLines, payrollPeriods, schedules, taskBatches, tasks, tenants, toRule, users,
   withTenant, type Tx,
 } from '@adone/db';
 import {
@@ -124,11 +124,12 @@ export async function recomputePeriod(tx: Tx, tenantId: string, month: string, o
 
 export interface PayrollRow {
   lineId: string; employeeId: string; name: string; position: string | null; departmentName: string | null; payType: PayType; rate: number;
+  departmentId: string | null; branchId: string | null; branchName: string | null;
   base: number; penaltyTotal: number; bonusTotal: number; adjustment: number; adjustmentReason: string | null; total: number; breakdown: PayResult;
 }
 
-/** Panel: davr + qatorlar. Qoralama bo'lsa avval qayta hisoblanadi. */
-export async function payrollView(tenantId: string, month: string, departmentId?: string) {
+/** Panel: davr + qatorlar. Qoralama bo'lsa avval qayta hisoblanadi. `branchId` — Buxgalteriya filial filtri. */
+export async function payrollView(tenantId: string, month: string, departmentId?: string, branchId?: string) {
   return withTenant(tenantId, async (tx) => {
     const tz = await tzOf(tx);
     const current = localDate(new Date(), tz).slice(0, 7);
@@ -137,9 +138,10 @@ export async function payrollView(tenantId: string, month: string, departmentId?
     if (month <= current) period = await recomputePeriod(tx, tenantId, month);
     const rows = period
       ? await tx
-        .select({ l: payrollLines, name: employees.fullName, position: employees.position, departmentName: departments.name })
+        .select({ l: payrollLines, name: employees.fullName, position: employees.position, departmentName: departments.name, departmentId: employees.departmentId, branchId: employees.branchId, branchName: branches.name })
         .from(payrollLines).innerJoin(employees, eq(employees.id, payrollLines.employeeId)).leftJoin(departments, eq(departments.id, employees.departmentId))
-        .where(and(eq(payrollLines.periodId, period.id), departmentId ? eq(employees.departmentId, departmentId) : undefined))
+        .leftJoin(branches, eq(branches.id, employees.branchId))
+        .where(and(eq(payrollLines.periodId, period.id), departmentId ? eq(employees.departmentId, departmentId) : undefined, branchId ? eq(employees.branchId, branchId) : undefined))
         .orderBy(asc(employees.fullName))
       : [];
     let closedBy: string | null = null;
@@ -148,6 +150,7 @@ export async function payrollView(tenantId: string, month: string, departmentId?
       tz, current, period: period ? { id: period.id, status: period.status as PayrollStatus, computedAt: period.computedAt, closedAt: period.closedAt, closedBy } : null,
       rows: rows.map((r): PayrollRow => ({
         lineId: r.l.id, employeeId: r.l.employeeId, name: r.name, position: r.position, departmentName: r.departmentName, payType: r.l.payType, rate: r.l.rate,
+        departmentId: r.departmentId, branchId: r.branchId, branchName: r.branchName,
         base: r.l.base, penaltyTotal: r.l.penaltyTotal, bonusTotal: r.l.bonusTotal, adjustment: r.l.adjustment, adjustmentReason: r.l.adjustmentReason,
         total: r.l.total, breakdown: r.l.breakdown as unknown as PayResult,
       })),

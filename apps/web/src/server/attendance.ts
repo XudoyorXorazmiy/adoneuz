@@ -102,7 +102,7 @@ export async function monthGrid(user: TenantUser, month: string, departmentId?: 
   return withTenant(user.tenantId, async (tx) => {
     const scope = await departmentScope(tx, user);
     const emps = await tx
-      .select({ id: employees.id, fullName: employees.fullName, position: employees.position, departmentName: departments.name })
+      .select({ id: employees.id, fullName: employees.fullName, position: employees.position, departmentName: departments.name, branchId: employees.branchId })
       .from(employees)
       .leftJoin(departments, eq(departments.id, employees.departmentId))
       .where(and(ne(employees.status, 'invited'), ne(employees.status, 'pending'), inScope(employees.departmentId, scope), departmentId ? eq(employees.departmentId, departmentId) : undefined))

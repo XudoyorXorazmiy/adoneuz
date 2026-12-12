@@ -1,3 +1,4 @@
+account_balance
 account_balance_wallet
 add
 add_task
@@ -128,6 +129,7 @@ photo
 photo_camera
 photo_library
 picture_as_pdf
+place
 play_arrow
 play_circle
 post

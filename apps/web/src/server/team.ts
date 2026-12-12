@@ -15,7 +15,7 @@ import type { MemberRole } from '@adone/core';
 import { BOT_USERNAME } from '@/server/employees';
 import { syncHeads } from '@/server/department-head';
 
-export type TeamRole = 'admin' | 'manager';
+export type TeamRole = 'admin' | 'manager' | 'accountant';
 
 export interface TeamMember {
   membershipId: string;
@@ -47,7 +47,7 @@ export async function listTeam(tenantId: string): Promise<TeamMember[]> {
     const linked = ids.length
       ? new Set((await tx.select({ id: tgLinks.refId }).from(tgLinks).where(and(eq(tgLinks.kind, 'member'), inArray(tgLinks.refId, ids)))).map((r) => r.id))
       : new Set<string>();
-    const order: Record<string, number> = { owner: 0, admin: 1, manager: 2 };
+    const order: Record<string, number> = { owner: 0, admin: 1, manager: 2, accountant: 3 };
     return rows
       .map((r) => ({ ...r, telegram: linked.has(r.userId) }))
       .sort((a, b) => Number(b.active) - Number(a.active) || (order[a.role] ?? 9) - (order[b.role] ?? 9));

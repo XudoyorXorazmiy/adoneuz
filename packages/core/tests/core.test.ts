@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { can, canUsePanel, checkGeofence, distanceMeters, formatMinutes, formatPhone, formatSom, normalizePhone, phoneFromForm, slugify, normalizeCriteria, criteriaFor, buildItems, inspectionStats, statsBy, rankInspections, DEFAULT_INSPECTION_CRITERIA, DEFAULT_EMPLOYEE_CRITERIA } from '../src/index';
+import { can, canUsePanel, homeFor, checkGeofence, distanceMeters, formatMinutes, formatPhone, formatSom, normalizePhone, phoneFromForm, slugify, normalizeCriteria, criteriaFor, buildItems, inspectionStats, statsBy, rankInspections, DEFAULT_INSPECTION_CRITERIA, DEFAULT_EMPLOYEE_CRITERIA } from '../src/index';
 
 test('telefon', () => {
   assert.equal(normalizePhone('90 123 45 67'), '998901234567');
@@ -45,6 +45,15 @@ test('ruxsatlar', () => {
   assert.equal(can('employee', 'dashboard'), false);
   assert.equal(canUsePanel('employee'), false);
   assert.equal(canUsePanel('manager'), true);
+  // Buxgalter: faqat Buxgalteriya; kirgach o'sha sahifaga
+  assert.equal(can('accountant', 'accounting'), true);
+  for (const a of ['dashboard', 'attendance', 'tasks', 'employees', 'payroll', 'settings', 'reports'] as const) assert.equal(can('accountant', a), false, a);
+  assert.equal(can('owner', 'accounting'), true);
+  assert.equal(can('admin', 'accounting'), true);
+  assert.equal(can('manager', 'accounting'), false);
+  assert.equal(canUsePanel('accountant'), true);
+  assert.equal(homeFor('accountant'), '/buxgalteriya');
+  assert.equal(homeFor('owner'), '/');
 });
 
 test('geofence', () => {

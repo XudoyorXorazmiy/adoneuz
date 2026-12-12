@@ -22,6 +22,7 @@ const NAV: Array<{ href: string; label: string; area: Area; icon: string; ready:
   { href: '/filiallar', label: 'Filiallar', area: 'branches', icon: 'location_on', ready: true },
   { href: '/hisobotlar', label: 'Hisobotlar', area: 'reports', icon: 'bar_chart', ready: true },
   { href: '/ish-haqi', label: 'Ish haqi', area: 'payroll', icon: 'payments', ready: true },
+  { href: '/buxgalteriya', label: 'Buxgalteriya', area: 'accounting', icon: 'account_balance', ready: true },
   { href: '/sozlamalar', label: 'Sozlamalar', area: 'settings', icon: 'settings', ready: true },
 ];
 

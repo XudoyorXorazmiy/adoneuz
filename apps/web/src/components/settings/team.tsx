@@ -17,7 +17,7 @@ export interface TeamRow {
   userId: string;
   name: string;
   phone: string;
-  role: 'owner' | 'admin' | 'manager';
+  role: 'owner' | 'admin' | 'manager' | 'accountant';
   scope: string;
   departmentIds: string[];
   branchIds: string[];
@@ -32,9 +32,11 @@ const ROLE: Record<TeamRow['role'], { label: string; cls: string }> = {
   owner: { label: 'Egasi', cls: 'bg-navy text-white border-navy' },
   admin: { label: 'Administrator', cls: 'bg-primary-tint text-primary border-primary-tint' },
   manager: { label: "Bo'lim boshlig'i", cls: 'bg-card text-primary border-primary' },
+  accountant: { label: 'Buxgalter', cls: 'bg-card text-ink-2 border-line' },
 };
 
-const PERMS: Record<'admin' | 'manager', Array<[string, boolean]>> = {
+const PERMS: Record<'admin' | 'manager' | 'accountant', Array<[string, boolean]>> = {
+  accountant: [["Davomat va ish haqi svodi (o'qish)", true], ['Excel yuklab olish', true], ['Vazifa berish', false], ["So'rovlarni tasdiqlash", false], ['Sozlamalar', false], ["Tarif va to'lov", false]],
   manager: [["Davomatni ko'rish", true], ['Vazifa berish', true], ["So'rovlarni tasdiqlash", true], ["Ish haqini ko'rish", false], ['Sozlamalar', false], ["Tarif va to'lov", false]],
   admin: [["Davomatni ko'rish", true], ['Vazifa berish', true], ["So'rovlarni tasdiqlash", true], ["Ish haqini ko'rish", true], ['Sozlamalar', true], ["Tarif va to'lov", false]],
 };
@@ -121,7 +123,7 @@ export function TeamTab({ rows, departments, branches, canAddAdmin }: {
           <button type="button" onClick={() => setDrawer({})} className="btn-primary h-11 pr-[22px] pl-[18px] text-sm max-md:hidden"><Icon name="add" />A&apos;zo qo&apos;shish</button>
         </div>
         <div className="flex flex-wrap gap-2 rounded-[14px] bg-page p-3">
-          {([['owner', "hammasi, tarif va to'lov"], ['admin', 'tarifdan tashqari hammasi'], ['manager', "faqat o'z bo'limi: davomat, so'rovlar, vazifalar"]] as const).map(([r, d]) => (
+          {([['owner', "hammasi, tarif va to'lov"], ['admin', 'tarifdan tashqari hammasi'], ['manager', "faqat o'z bo'limi: davomat, so'rovlar, vazifalar"], ['accountant', "faqat Buxgalteriya: oylik svod va Excel"]] as const).map(([r, d]) => (
             <span key={r} className="flex items-center gap-2 pr-2.5 text-xs text-ink-2"><RoleChip role={r} />— {d}</span>
           ))}
         </div>
@@ -207,7 +209,7 @@ function MemberDrawer({ edit, departments, branches, canAddAdmin, onClose, onAdd
   edit?: TeamRow; departments: Array<{ id: string; name: string }>; branches: Array<{ id: string; name: string }>; canAddAdmin: boolean;
   onClose: () => void; onAdded: (r: Extract<MemberFormState, { ok: true }>) => void;
 }) {
-  const [role, setRole] = useState<'admin' | 'manager'>(edit?.role === 'admin' ? 'admin' : 'manager');
+  const [role, setRole] = useState<'admin' | 'manager' | 'accountant'>(edit?.role === 'admin' || edit?.role === 'accountant' ? edit.role : 'manager');
   const [method, setMethod] = useState<'password' | 'telegram'>('password');
   const [password, setPassword] = useState(genPassword);
   const [hint, setHint] = useState<{ employee: string | null; member: boolean } | null>(null);
@@ -263,12 +265,15 @@ function MemberDrawer({ edit, departments, branches, canAddAdmin, onClose, onAdd
           <div className="flex flex-col gap-1.5">
             <span className="text-[13px] font-semibold">Rol</span>
             <div className="flex gap-1 rounded-full bg-subtle p-1 text-[13px] font-semibold">
-              {(['admin', 'manager'] as const).map((r) => (
-                <label key={r} className={`flex-1 ${r === 'admin' && !canAddAdmin ? 'cursor-not-allowed' : 'cursor-pointer'}`} title={r === 'admin' && !canAddAdmin ? "Administratorni faqat egasi qo'shadi" : undefined}>
-                  <input type="radio" name="role" value={r} checked={role === r} disabled={r === 'admin' && !canAddAdmin} onChange={() => setRole(r)} className="peer sr-only" />
-                  <span className={`block rounded-full py-2 text-center transition peer-checked:bg-card peer-checked:text-ink peer-checked:shadow-[0_1px_2px_rgba(16,24,40,.08)] ${r === 'admin' && !canAddAdmin ? 'text-placeholder' : 'text-muted'}`}>{r === 'admin' ? 'Administrator' : "Bo'lim boshlig'i"}</span>
-                </label>
-              ))}
+              {(['admin', 'manager', 'accountant'] as const).map((r) => {
+                const locked = r !== 'manager' && !canAddAdmin;
+                return (
+                  <label key={r} className={`flex-1 ${locked ? 'cursor-not-allowed' : 'cursor-pointer'}`} title={locked ? `${ROLE[r].label}ni faqat egasi qo'shadi` : undefined}>
+                    <input type="radio" name="role" value={r} checked={role === r} disabled={locked} onChange={() => setRole(r)} className="peer sr-only" />
+                    <span className={`block rounded-full py-2 text-center transition peer-checked:bg-card peer-checked:text-ink peer-checked:shadow-[0_1px_2px_rgba(16,24,40,.08)] ${locked ? 'text-placeholder' : 'text-muted'}`}>{ROLE[r].label}</span>
+                  </label>
+                );
+              })}
             </div>
           </div>
           {role === 'manager' && (
@@ -302,7 +307,7 @@ function MemberDrawer({ edit, departments, branches, canAddAdmin, onClose, onAdd
             </div>
           )}
           <div className="flex flex-col gap-2 rounded-[14px] bg-page px-3.5 py-3">
-            <span className="text-xs font-bold text-muted">{role === 'admin' ? 'Administrator' : "Bo'lim boshlig'i"} nimalarni qila oladi</span>
+            <span className="text-xs font-bold text-muted">{ROLE[role].label} nimalarni qila oladi</span>
             <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
               {PERMS[role].map(([l, ok]) => (
                 <span key={l} className={`flex items-center gap-1.5 text-[13px] ${ok ? 'text-ink' : 'text-placeholder'}`}><Icon name={ok ? 'check_circle' : 'cancel'} size={17} className={ok ? 'text-success' : 'text-[#C4C9D2]'} />{l}</span>

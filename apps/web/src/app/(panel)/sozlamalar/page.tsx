@@ -92,7 +92,7 @@ async function TabContent({ tab, user, tz }: { tab: TabId; user: Awaited<ReturnT
         scope: m.role === 'manager'
           ? [...new Set([...m.departmentIds, ...departments.filter((d) => d.managerUserId === m.userId).map((d) => d.id)])].map((id) => dName.get(id))
             .concat(m.branchIds.map((id) => bName.get(id))).filter(Boolean).join(', ') || '—'
-          : "Barcha bo'limlar",
+          : m.role === 'accountant' ? 'Faqat Buxgalteriya' : "Barcha bo'limlar",
         departmentIds: m.departmentIds, branchIds: m.branchIds, active: m.active, last: whenLabel(m.lastLoginAt, tz), telegram: m.telegram,
         self: m.userId === user.id,
         manageable: m.userId !== user.id && m.role !== 'owner' && (user.role === 'owner' || (user.role === 'admin' && m.role === 'manager')),

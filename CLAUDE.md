@@ -88,6 +88,7 @@ Platforma (`adone_platform`) ishxona ichki jadvallariga huquq olmaydi — kerak 
 | `owner` | Ishxona egasi | Hammasi, tarif va to'lov ham |
 | `admin` | Administrator | Tarifdan tashqari hammasi: filiallar, xodimlar, smenalar, ish haqi qoidalari, Nazorat (§9k) |
 | `manager` | Bo'lim/filial boshlig'i | Faqat o'z bo'limi/filiali (`memberships.department_ids` / `branch_ids`): davomat, so'rovlar, vazifa berish va tasdiqlash. Ish haqini sozlamaydi |
+| `accountant` | Buxgalter | Faqat «Buxgalteriya» (`accounting`, `/buxgalteriya`): oylik svod — davomat + ish haqi, filial/bo'lim kesimi, Excel (Svod, Tabel, Ish haqi). O'qish; tuzatish va oyni yopish — «Ish haqi»da egasi/admin. Jamoaga faqat egasi qo'shadi (2026-12-12) |
 | `employee` | Xodim | Faqat bot/Mini App: keldi/ketdi, o'z tarixi, vazifalari, so'rovlari, o'z ish haqi (tenant sozlamasi ruxsat bersa) |
 
 Tekshiruv markazlashgan `can(role, area)`; sahifada qo'lda emas. Ruxsat — maydonni yashirish emas, so'rovdan olib tashlash (boshqaruv-tizim §10).
@@ -207,6 +208,7 @@ berilmaydi. Hammasi bitta `tasks` jadvalida, `source` bilan ajraladi (alohida ti
 - Baza (0010/0011): `pay_rules` (ishxonaga bitta qator, jsonb), `payroll_periods` (`YYYY-MM`, `draft|closed`, ishlatilgan qoidalar nusxasi; DELETE yo'q), `payroll_lines` (xodim × davr snapshot: asosiy, jarima, bonus, tuzatish + sabab, jami, `breakdown` — PayResult).
 - Yozish faqat `server/payroll.ts`: `recomputePeriod` (qoralama — `attendance_days` + reja kunlari `shiftFor` + shu oyda TASDIQLANGAN vazifalar; o'zi qo'shgan ishlar faqat `countSelfTasks` bilan; tuzatish saqlanadi), `adjustLine` (faqat qoralama, sabab majburiy, `audit_log`), `setPeriodStatus` (yopish — yakuniy hisob bilan; qayta ochish — faqat egasi; CAS), `savePayRules` (audit: oldin/keyin). Qoralama `/ish-haqi` ochilganda qayta hisoblanadi, yopilgan oy o'zgarmaydi.
 - Panel `/ish-haqi` (egasi, admin — `payroll`): KPI, jadval (qator ochilsa — davomat va hisob tafsiloti, «Tuzatish»), «Qoidalar» drawer, «Oyni yopish» / «Qayta ochish», Excel `/api/eksport/ish-haqi`. Xodim profilida «Ish haqi» tabi (menejerga ko'rinmaydi), «So'rovlar» tabi. Mini App profilida — faqat `showToEmployee` yoqilgan bo'lsa (`ownPay`).
+- Panel `/buxgalteriya` (egasi, admin, buxgalter — `accounting`): oy × filial × bo'lim, har xodimga qator (ish kuni/reja, soat, kechikish, kelmagan, ruxsat, hisoblangan, jarima, bonus, tuzatish, jami), stavkasiz xodimlar ogohlantirishi, filial/bo'lim jami; Excel `/api/eksport/buxgalteriya` (3 varaq). Varaqlar umumiy: `server/excel-sheets.ts` (`addTabelSheet`, `addPayrollSheet`, `addSvodSheet`) — Tabel va Ish haqi eksportlari ham shundan.
 
 ## 9g. Landing (adone.uz, 2026-10-25)
 

@@ -8,6 +8,8 @@ export const AREAS = [
   'dashboard', 'attendance', 'tasks', 'requests', 'employees', 'schedules', 'branches', 'reports', 'payroll', 'settings', 'billing',
   /** «Nazorat» — admin bo'limlarni tekshiradi (egasi, admin; bo'lim boshlig'iga ko'rinmaydi) */
   'inspections',
+  /** «Buxgalteriya» — oylik svod: davomat + ish haqi, Excel (egasi, admin, buxgalter) */
+  'accounting',
 ] as const;
 export type Area = (typeof AREAS)[number];
 
@@ -17,6 +19,8 @@ const MATRIX: Record<MemberRole, ReadonlySet<Area>> = {
   // Bo'lim/filial boshlig'i: faqat o'z bo'limi (cheklov so'rovlarda, memberships.department_ids)
   manager: new Set<Area>(['dashboard', 'attendance', 'tasks', 'requests', 'employees']),
   employee: new Set<Area>(),
+  // Buxgalter: faqat Buxgalteriya (o'qish + Excel); xodim, vazifa, sozlamalarni o'zgartirmaydi
+  accountant: new Set<Area>(['accounting']),
 };
 
 export function can(role: MemberRole | null | undefined, area: Area): boolean {
@@ -29,8 +33,8 @@ export function canUsePanel(role: MemberRole | null | undefined): boolean {
   return !!role && role !== 'employee';
 }
 
-export function homeFor(_role: MemberRole): string {
-  return '/';
+export function homeFor(role: MemberRole): string {
+  return role === 'accountant' ? '/buxgalteriya' : '/';
 }
 
 /**

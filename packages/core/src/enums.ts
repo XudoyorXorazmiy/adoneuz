@@ -4,7 +4,7 @@ export const TENANT_STATUSES = ['trial', 'active', 'past_due', 'blocked', 'archi
 export type TenantStatus = (typeof TENANT_STATUSES)[number];
 
 /** Ishxona ichidagi rollar (CLAUDE.md §4). Super admin — rol emas, users.is_platform_admin. */
-export const MEMBER_ROLES = ['owner', 'admin', 'manager', 'employee'] as const;
+export const MEMBER_ROLES = ['owner', 'admin', 'manager', 'employee', 'accountant'] as const;
 export type MemberRole = (typeof MEMBER_ROLES)[number];
 
 export const JOB_STATUSES = ['queued', 'running', 'done', 'failed'] as const;
@@ -26,6 +26,7 @@ export const MEMBER_ROLE_LABELS: Record<MemberRole, string> = {
   admin: 'Administrator',
   manager: "Bo'lim boshlig'i",
   employee: 'Xodim',
+  accountant: 'Buxgalter',
 };
 
 export const EMPLOYEE_STATUSES = ['invited', 'pending', 'active', 'disabled'] as const;

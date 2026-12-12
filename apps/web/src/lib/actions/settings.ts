@@ -208,7 +208,8 @@ export type MemberFormState =
   | { ok: true; name: string; roleLabel: string; phone: string; password: string | null; existing: boolean; telegramUrl: string | null }
   | undefined;
 
-const ROLE_LABEL: Record<TeamRole, string> = { admin: 'Administrator', manager: "Bo'lim boshlig'i" };
+const ROLE_LABEL: Record<TeamRole, string> = { admin: 'Administrator', manager: "Bo'lim boshlig'i", accountant: 'Buxgalter' };
+const teamRole = (v: string): TeamRole => (v === 'admin' || v === 'accountant' ? v : 'manager');
 
 export async function addMemberAction(_p: MemberFormState, f: FormData): Promise<MemberFormState> {
   const user = await assertArea('settings');
@@ -216,7 +217,7 @@ export async function addMemberAction(_p: MemberFormState, f: FormData): Promise
   if (name.length < 3) return { error: 'Ism-familiyani kiriting' };
   const phone = phoneFromForm(str(f, 'cc'), str(f, 'phone'));
   if (!phone) return { error: "Telefon raqamni to'liq kiriting" };
-  const role = str(f, 'role') === 'admin' ? 'admin' : 'manager';
+  const role = teamRole(str(f, 'role'));
   const method = str(f, 'method') === 'telegram' ? 'telegram' : 'password';
   const r = await addMember({ tenantId: user.tenantId, userId: user.id, role: user.role }, {
     name, phone, role, method, password: method === 'password' ? str(f, 'password') : null,
@@ -230,7 +231,7 @@ export async function addMemberAction(_p: MemberFormState, f: FormData): Promise
 export async function updateMemberAction(_p: FormState, f: FormData): Promise<FormState> {
   const user = await assertArea('settings');
   const r = await updateMember({ tenantId: user.tenantId, userId: user.id, role: user.role }, {
-    membershipId: str(f, 'membershipId'), name: str(f, 'name'), role: str(f, 'role') === 'admin' ? 'admin' : 'manager',
+    membershipId: str(f, 'membershipId'), name: str(f, 'name'), role: teamRole(str(f, 'role')),
     departmentIds: f.getAll('departmentIds').map(String), branchIds: f.getAll('branchIds').map(String),
   });
   if (!r.ok) return { error: r.error };
