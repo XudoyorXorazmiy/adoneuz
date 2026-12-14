@@ -7,14 +7,15 @@ import sharp from 'sharp';
 import { employees, withTenant } from '@adone/db';
 import { can, isUuid } from '@adone/core';
 import { currentUser, type TenantUser } from '@/lib/auth/session';
-import { currentTgMember, memberAsTenantUser } from '@/lib/tg/session';
+import { currentTgMember, currentTgUser, memberAsTenantUser } from '@/lib/tg/session';
+import { mediaInMyDepartmentInspection } from '@/server/inspections';
 import { mediaFor } from '@/server/attendance';
 import { mediaRoot, thumbsRoot } from '@/server/media';
 import { departmentScope } from '@/server/scope';
 
 /**
  * Davomat/hisobot videosi yoki rasmi — faqat shu ishxona (RLS): panel sessiyasi yoki rahbar Mini App sessiyasi, davomatni ko'ra oladigan rol.
- * Bo'lim boshlig'i — faqat o'z bo'limi xodimlarining fayli. `?w=320` — rasmning kichik nusxasi (ro'yxatlar, kartochkalar; bir marta
+ * Bo'lim boshlig'i — faqat o'z bo'limi xodimlarining fayli. Xodim Mini App'i — faqat o'z bo'limi Nazorat ✗ rasmi. `?w=320` — rasmning kichik nusxasi (ro'yxatlar, kartochkalar; bir marta
  * yasalib `.thumbs` da saqlanadi), video uchun e'tiborsiz.
  */
 export async function GET(req: Request, ctx: RouteContext<'/api/media/[id]'>) {
@@ -22,7 +23,16 @@ export async function GET(req: Request, ctx: RouteContext<'/api/media/[id]'>) {
   const user = await currentUser();
   const member = user?.tenantId ? null : await currentTgMember();
   const viewer: TenantUser | null = user?.tenantId && user.role ? (user as TenantUser) : member ? memberAsTenantUser(member) : null;
-  if (!viewer || !can(viewer.role, 'attendance')) return new Response('Unauthorized', { status: 401 });
+  // Xodim Mini App'i (2026-12-14): faqat o'z bo'limi Nazorat tekshiruvidagi ✗ rasmi («Bo'limim nazorati»)
+  if (!viewer) {
+    const emp = await currentTgUser();
+    if (!emp?.departmentId) return new Response('Unauthorized', { status: 401 });
+    if (!isUuid(id) || !(await mediaInMyDepartmentInspection(emp.tenantId, emp.departmentId, id))) return new Response('Not found', { status: 404 });
+    const m = await mediaFor(emp.tenantId, id);
+    if (!m) return new Response('Not found', { status: 404 });
+    return serveFile(req, m, emp.tenantId);
+  }
+  if (!can(viewer.role, 'attendance')) return new Response('Unauthorized', { status: 401 });
   if (!isUuid(id)) return new Response('Not found', { status: 404 });
   const m = await mediaFor(viewer.tenantId, id);
   if (!m) return new Response('Not found', { status: 404 });
@@ -35,12 +45,16 @@ export async function GET(req: Request, ctx: RouteContext<'/api/media/[id]'>) {
     });
     if (!allowed) return new Response('Not found', { status: 404 });
   }
+  return serveFile(req, m, viewer.tenantId);
+}
+
+async function serveFile(req: Request, m: { id: string; path: string; mime: string }, tenantId: string): Promise<Response> {
   const full = path.join(mediaRoot(), m.path);
   if (!full.startsWith(mediaRoot())) return new Response('Not found', { status: 404 });
   const st = await stat(full).catch(() => null);
   if (!st) return new Response('Not found', { status: 404 });
   if (new URL(req.url).searchParams.get('w') === '320' && m.mime.startsWith('image/')) {
-    const thumb = path.join(thumbsRoot(), viewer.tenantId, `${m.id}.jpg`);
+    const thumb = path.join(thumbsRoot(), tenantId, `${m.id}.jpg`);
     if (!(await stat(thumb).catch(() => null))) {
       await mkdir(path.dirname(thumb), { recursive: true });
       await sharp(full).rotate().resize(320, 320, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 72 }).toFile(thumb).catch(() => null);

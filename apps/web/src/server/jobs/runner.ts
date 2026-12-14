@@ -52,7 +52,7 @@ class JobTimeout extends Error {}
  * shubhali, yangi xodim…) va bildirishnoma ishlarining QAYTA urinishlari tunda yuborilmaydi — tinch vaqt tugashiga suriladi.
  * Foydalanuvchining o'z amaliga birinchi javobi (vazifa berildi, so'rovga qaror) — surilmaydi.
  */
-const NOTIFY_TYPES = new Set(['notify_members', 'notify_employee', 'task_notify', 'leave_notify', 'deadline_notify', 'absent_digest']);
+const NOTIFY_TYPES = new Set(['notify_members', 'notify_employee', 'task_notify', 'leave_notify', 'deadline_notify', 'absent_digest', 'inspection_notify']);
 
 async function quietUntil(job: JobRow, cache: Map<string, { tz: string; quiet: { from: number; to: number } }>): Promise<Date | null> {
   if (!job.tenant_id || !NOTIFY_TYPES.has(job.type) || (job.type !== 'notify_members' && job.attempts <= 1)) return null;

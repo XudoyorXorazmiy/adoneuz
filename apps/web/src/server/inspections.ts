@@ -4,7 +4,10 @@ import 'server-only';
  *   - mezonlar — ishxona sozlamasi (`settings.inspection.criteria`, core inspection.ts), bo'limga tegishlilari ko'rsatiladi;
  *   - yozuv `inspections` (append-only, RLS 0018), ✗ da izoh + rasm (`media` attachment, javobgar xodimga bog'lanadi);
  *   - har ✗ → javobgar xodimga AVTOMATIK vazifa (mavjud oqim: `createTasks`, «<Bo'lim>: <mezon>», muddat 1 soat, isbot rasm,
- *     beruvchi — tekshirgan admin, Telegram xabari task_notify orqali); shu bo'lim+mezon bo'yicha ochiq vazifa bo'lsa — yangisi ochilmaydi;
+ *     beruvchi — tekshirgan admin, Telegram xabari task_notify orqali); shu bo'lim+mezon bo'yicha ochiq vazifa bo'lsa — yangisi ochilmaydi,
+ *     o'sha vazifaga «Qayta tekshiruv» izohi yoziladi va javobgarga xabar boradi (2026-12-14);
+ *   - bo'lim tekshiruvida ✗ → bo'limning HAMMA faol xodimiga rasm bilan bot xabari (`inspection_notify`) va Mini App
+ *     bosh sahifasida «Bo'limim nazorati» kartochkasi (`myDepartmentInspection`) — xodimlar ko'rib to'g'irlashi uchun;
  *   - javobgar = `departments.responsible_employee_id`, bo'sh bo'lsa — bo'lim boshlig'i xodim bo'lsa (employees.user_id = manager_user_id).
  * Xodim tekshiruvi (shu kun, egasi talabi): admin alohida xodimni `settings.inspection.employeeCriteria` bo'yicha tekshiradi —
  *   `inspections.employee_id`, bo'lim — xodimniki (snapshot), javobgar — xodimning o'zi, ✗ → «Nazorat: <mezon>» vazifa xodimga.
@@ -12,15 +15,16 @@ import 'server-only';
  * Ish haqi: javobgarning oydagi ✗ soni → `pay_rules.inspectionFailPenalty` (server/payroll.ts) — xodim tekshiruvi ✗ ham shu yerga.
  */
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
-import { auditLog, departments, employees, inspections, taskBatches, tasks, users, withTenant, type Tx } from '@adone/db';
+import { auditLog, departments, employees, inspections, taskBatches, taskEvents, tasks, users, withTenant, type Tx } from '@adone/db';
 import {
-  buildItems, criteriaFor, inspectionStats, inspectionTaskTitle, localDate, rankInspections, statsBy,
+  buildItems, criteriaFor, formatTime, inspectionStats, inspectionTaskTitle, localDate, rankInspections, statsBy,
   type InspectionCriterion, type InspectionItem, type InspectionLike, type InspectionStats, type TaskStatus,
 } from '@adone/core';
 import type { TenantUser } from '@/lib/auth/session';
 import { insertMedia, type StoredMedia } from './media';
 import { readSettings } from './settings';
 import { createTasks } from './tasks';
+import { enqueue } from './jobs/enqueue';
 import { inTenant } from './scope';
 
 const OPEN: TaskStatus[] = ['new', 'accepted', 'in_progress', 'submitted', 'revision'];
@@ -130,13 +134,27 @@ export async function saveInspection(user: TenantUser, input: SaveInput): Promis
     if (fails.length && subject.responsible) {
       // Shu mezon bo'yicha ochiq vazifa bormi (takror ochilmaydi)
       const titles = fails.map((f) => inspectionTaskTitle(titlePrefix, subject.criteria.find((c) => c.id === f.criterion)!.label));
-      const open = await tx.select({ title: taskBatches.title }).from(tasks).innerJoin(taskBatches, eq(taskBatches.id, tasks.batchId))
-        .where(and(eq(tasks.assigneeEmployeeId, subject.responsible.id), inArray(tasks.status, OPEN), inArray(taskBatches.title, titles)));
-      const openTitles = new Set(open.map((o) => o.title));
+      const open = await tx.select({ id: tasks.id, status: tasks.status, title: taskBatches.title }).from(tasks).innerJoin(taskBatches, eq(taskBatches.id, tasks.batchId))
+        .where(and(eq(tasks.assigneeEmployeeId, subject.responsible.id), inArray(tasks.status, OPEN), inArray(taskBatches.title, titles)))
+        .orderBy(desc(tasks.createdAt));
+      const openByTitle = new Map<string, { id: string; status: TaskStatus }>();
+      for (const o of open) if (!openByTitle.has(o.title)) openByTitle.set(o.title, o);
+      const openTitles = new Set<string>();
+      const hm = formatTime(now, user.tenantTimezone);
       for (const f of fails) {
         const label = subject.criteria.find((c) => c.id === f.criterion)!.label;
         const title = inspectionTaskTitle(titlePrefix, label);
         if (openTitles.has(title)) continue;
+        // Ochiq vazifa bor (2026-12-14): yangisi ochilmaydi, lekin qayta tekshiruv izoh sifatida qo'shiladi — javobgarga xabar boradi
+        const existing = openByTitle.get(title);
+        if (existing) {
+          const comment = `🔍 Qayta tekshiruv (${hm}): kamchilik hali bor.${f.note ? ` ${f.note}` : ''} Rasm — «Bo'limim nazorati»da.`;
+          await tx.insert(taskEvents).values({ tenantId: user.tenantId, taskId: existing.id, actorUserId: user.id, actorEmployeeId: null, fromStatus: existing.status, toStatus: existing.status, comment });
+          await enqueue(tx, user.tenantId, 'task_notify', { taskId: existing.id, kind: 'comment', comment }, { maxAttempts: 5 });
+          taskIds.push(existing.id);
+          openTitles.add(title);
+          continue;
+        }
         const { taskIds: made } = await createTasks(tx, {
           tenantId: user.tenantId, source: 'assigned', title, description: f.note ? `Nazorat: ${f.note}` : "Nazorat tekshiruvida kamchilik topildi — to'g'irlab, rasm bilan hisobot bering.",
           priority: 'high', proofs: ['photo'], checklist: [], dueAt: new Date(now.getTime() + FIX_HOURS * 3600_000),
@@ -151,6 +169,8 @@ export async function saveInspection(user: TenantUser, input: SaveInput): Promis
       inspectorUserId: user.id, responsibleEmployeeId: subject.responsible?.id ?? null,
       at: now, workDate, items, okCount: items.length - fails.length, failCount: fails.length, taskIds,
     }).returning({ id: inspections.id });
+    // Bo'lim tekshiruvida ✗ bo'lsa — bo'limning hamma xodimiga rasm bilan xabar (server/inspection-notify.ts)
+    if (fails.length && subject.kind === 'department') await enqueue(tx, user.tenantId, 'inspection_notify', { inspectionId: row!.id }, { maxAttempts: 5 });
     await tx.insert(auditLog).values({
       tenantId: user.tenantId, userId: user.id, action: 'inspection.create', entity: 'inspection', entityId: row!.id,
       meta: { [subject.kind]: subject.name, ok: items.length - fails.length, fail: fails.length, tasks: taskIds.length },
@@ -258,3 +278,48 @@ export async function inspectionFailsFor(tx: Tx, employeeIds: string[], from: st
   return new Map(rows.filter((r) => r.emp).map((r) => [r.emp!, r.n]));
 }
 
+
+export interface MyDepartmentInspection {
+  at: Date; departmentName: string; responsibleName: string | null; total: number; okCount: number;
+  /** Bugungi oxirgi tekshiruvdagi ✗ lar: `fixed` — vazifa tasdiqlangan, `submitted` — hisobot topshirilgan, `open` — hali tuzatilmagan */
+  fails: Array<{ label: string; note: string | null; mediaId: string | null; state: 'open' | 'submitted' | 'fixed' }>;
+}
+
+/**
+ * Xodim Mini App'i — «Bo'limim nazorati» (2026-12-14): o'z bo'limining BUGUNGI oxirgi tekshiruvi (bo'lim tekshiruvi, xodim emas).
+ * Holat — tekshiruvga bog'langan javobgar vazifasidan (sarlavha «<Bo'lim>: <mezon>»). Tekshiruv yo'q — null.
+ */
+export async function myDepartmentInspection(u: { tenantId: string; tz: string; departmentId: string | null }): Promise<MyDepartmentInspection | null> {
+  if (!u.departmentId) return null;
+  const depId = u.departmentId;
+  return withTenant(u.tenantId, async (tx) => {
+    const today = localDate(new Date(), u.tz);
+    const [r] = await tx
+      .select({ i: inspections, dep: departments.name, resp: employees.fullName })
+      .from(inspections).innerJoin(departments, eq(departments.id, inspections.departmentId))
+      .leftJoin(employees, eq(employees.id, inspections.responsibleEmployeeId))
+      .where(and(eq(inspections.departmentId, depId), isNull(inspections.employeeId), eq(inspections.workDate, today)))
+      .orderBy(desc(inspections.at)).limit(1);
+    if (!r) return null;
+    const settings = await readSettings(tx);
+    const label = (id: string) => settings.inspection.criteria.find((c) => c.id === id)?.label ?? id;
+    const linked = r.i.taskIds.length
+      ? await tx.select({ title: taskBatches.title, status: tasks.status }).from(tasks).innerJoin(taskBatches, eq(taskBatches.id, tasks.batchId)).where(inArray(tasks.id, r.i.taskIds))
+      : [];
+    const fails = r.i.items.filter((it) => !it.ok).map((it) => {
+      const l = label(it.criterion);
+      const st = linked.find((t) => t.title === inspectionTaskTitle(r.dep, l))?.status;
+      return { label: l, note: it.note, mediaId: it.mediaId, state: st === 'approved' ? 'fixed' as const : st === 'submitted' ? 'submitted' as const : 'open' as const };
+    });
+    return { at: r.i.at, departmentName: r.dep, responsibleName: r.resp, total: r.i.items.length, okCount: r.i.okCount, fails };
+  });
+}
+
+/** Xodim Mini App sessiyasi rasmni ko'ra oladimi: rasm o'z bo'limi tekshiruvidagi ✗ isboti bo'lsa (`/api/media`). */
+export async function mediaInMyDepartmentInspection(tenantId: string, departmentId: string, mediaId: string): Promise<boolean> {
+  return withTenant(tenantId, async (tx) => {
+    const [r] = await tx.select({ id: inspections.id }).from(inspections)
+      .where(and(eq(inspections.departmentId, departmentId), sql`${inspections.items} @> ${JSON.stringify([{ mediaId }])}::jsonb`)).limit(1);
+    return !!r;
+  });
+}

@@ -9,6 +9,8 @@ import { Icon } from '@/components/ui/icon';
 import { TgPage } from '@/components/tg/tg-shell';
 import { PresenceCard } from '@/components/tg/presence-card';
 import { TaskRow } from '@/components/tg/task-row';
+import { DepartmentInspectionCard } from '@/components/tg/department-inspection-card';
+import { myDepartmentInspection } from '@/server/inspections';
 
 /** Mini App bosh sahifasi (dizayn: «Kelishdan oldin» / «Check-in dan keyin»). */
 export default async function TgHome() {
@@ -17,7 +19,7 @@ export default async function TgHome() {
   if (v.manager && v.m) return <ManagerHome m={v.m} dual={v.dual} />;
   const u = v.u;
   if (!u) return null;
-  const [h, m] = await Promise.all([homeData(u), myMonth(u, localDate(new Date(), u.tz).slice(0, 7))]);
+  const [h, m, insp] = await Promise.all([homeData(u), myMonth(u, localDate(new Date(), u.tz).slice(0, 7)), myDepartmentInspection(u)]);
   const tz = u.tz;
   const first = u.name.split(' ')[0];
   const state = h.day.open ? 'in' : h.day.firstIn ? 'done' : 'out';
@@ -46,6 +48,8 @@ export default async function TgHome() {
               doneText={`Bugun ishladingiz: ${formatMinutes(h.day.workedMinutes)}${h.day.lastOut ? ` · ketdingiz ${formatTime(h.day.lastOut, tz)}` : ''}`} />
           )}
         </section>
+
+        {insp && <DepartmentInspectionCard d={insp} tz={tz} />}
 
         <div className="flex items-center justify-between pt-1">
           <h2 className="m-0 text-lg font-bold">Bugungi vazifalar ({h.tasks.length})</h2>

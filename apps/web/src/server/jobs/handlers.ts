@@ -18,12 +18,13 @@ import { taskNotify, type TaskNotifyKind } from '@/server/task-notify';
 import { enrollFace } from '@/server/face';
 import { leaveNotify } from '@/server/leave';
 import { processDeviceEvent } from '@/server/terminal';
+import { inspectionNotify } from '@/server/inspection-notify';
 import { needTenant, PermanentError, str, type JobOutcome, type JobRow } from './types';
 import type { NotifyEvent } from '@adone/core';
 
 export { PermanentError, type JobRow };
 
-export const JOB_TYPES = ['ping', 'tg_update', 'notify_members', 'notify_employee', 'attendance_tick', 'absent_digest', 'task_notify', 'face_enroll', 'leave_notify', 'deadline_notify', 'cleanup', 'daily_report', 'device_event'] as const;
+export const JOB_TYPES = ['ping', 'tg_update', 'notify_members', 'notify_employee', 'attendance_tick', 'absent_digest', 'task_notify', 'face_enroll', 'leave_notify', 'deadline_notify', 'cleanup', 'daily_report', 'device_event', 'inspection_notify'] as const;
 export type JobType = (typeof JOB_TYPES)[number];
 
 type Handler = (job: JobRow) => Promise<JobOutcome>;
@@ -82,6 +83,12 @@ export const HANDLERS: Record<JobType, Handler> = {
     const kind = str(job.payload.kind) as TaskNotifyKind | null;
     if (!taskId || !kind) throw new PermanentError('payload noto‘g‘ri');
     return tgSafe(() => taskNotify(needTenant(job), taskId, kind, { comment: str(job.payload.comment), by: str(job.payload.by) }));
+  },
+  /** Nazorat ✗ → bo'lim xodimlariga rasm bilan xabar (server/inspection-notify.ts). */
+  async inspection_notify(job) {
+    const id = str(job.payload.inspectionId);
+    if (!id) throw new PermanentError('payload noto‘g‘ri');
+    return tgSafe(() => inspectionNotify(needTenant(job), id));
   },
   async face_enroll(job) {
     const employeeId = str(job.payload.employeeId);
