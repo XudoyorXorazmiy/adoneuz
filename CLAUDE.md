@@ -194,6 +194,7 @@ berilmaydi. Hammasi bitta `tasks` jadvalida, `source` bilan ajraladi (alohida ti
 - **Check-in:** bot — dumaloq video (liveness talab yo'q, video o'zi jonli); Mini App — 3 kadr (to'g'ri / chapga / o'ngga, avtomatik) → liveness talab. Servis chaqiruvi TRANZAKSIYADAN TASHQARIDA (25 s timeout); yo'q bo'lsa `face_unavailable`. `attendance_events.face_score` (0..1), `liveness_score` (gradus).
 - **Qurilma:** Mini App localStorage `adone_device` (uuid) — birinchi Keldim bog'laydi (`employees.device_id/label/bound_at`), boshqasidan — `other_device` (shubhali). Panel profil «Qurilma» → «Uzish».
 - **Biometrika o'chirish:** xodim `disabled` → `deleteBiometrics` (vektorlar + face_sample fayllari) va qurilma.
+- **Face ID terminali ← adone (2026-12-16):** terminal do'kon tarmog'ida, server unga ulana olmaydi — shu tarmoqdagi Mac'da ko'prik `tools/terminal-kopri` (launchd, 2 daqiqa; `install.sh`). `GET /api/terminal/sync/<qurilma kaliti>` (`server/terminal-sync.ts`): raqamsiz faol xodimga raqam beradi (`assignDeviceCodes`), faol xodimlar (raqam, ism, yuz manbalari — faol `face_templates` media + oxirgi kelish video/rasmlari) va o'chiriladigan raqamlar (`disabled`); manba fayli `…/media/<id>` (faqat shu ishxonaning faol, raqamli xodimi). Ko'prik: ISAPI `UserInfo/Search|Record|Modify|Delete`, yuz — ffmpeg kadrlar → Apple Vision (`facecrop.swift`) eng sifatlisi → `FDLib/FaceDataRecord`; sirlar Keychain'da (`adone-kopri`/`kalit`, `adone-terminal`/login), yuz fayllari vaqtinchalik papkada.
 
 ## 9e. Ruxsat so'rovlari (3-bosqich)
 
