@@ -2,7 +2,7 @@ import 'server-only';
 /** Davomat ko'rinishlari (panel). Hisob — core computeDay(); jurnal — attendance_events (append-only). */
 import { and, asc, eq, gte, inArray, lte, ne } from 'drizzle-orm';
 import { attendanceDays, attendanceEvents, branches, departments, deviceEvents, employees, leavesOn, media, schedules, toRule, withTenant, type Tx } from '@adone/db';
-import { computeDay, localDate, monthDays, shiftFor, terminalEventTime, type DayResult, type DayStatus, type Shift } from '@adone/core';
+import { computeDay, localDate, monthDays, shiftFor, terminalEventTime, workedOn, type DayResult, type DayStatus, type Shift } from '@adone/core';
 import type { TenantUser } from '@/lib/auth/session';
 import { departmentScope, inScope, inTenant } from './scope';
 
@@ -102,7 +102,7 @@ export async function monthGrid(user: TenantUser, month: string, departmentId?: 
   return withTenant(user.tenantId, async (tx) => {
     const scope = await departmentScope(tx, user);
     const emps = await tx
-      .select({ id: employees.id, fullName: employees.fullName, position: employees.position, departmentName: departments.name, branchId: employees.branchId })
+      .select({ id: employees.id, status: employees.status, fullName: employees.fullName, position: employees.position, departmentName: departments.name, branchId: employees.branchId })
       .from(employees)
       .leftJoin(departments, eq(departments.id, employees.departmentId))
       .where(and(ne(employees.status, 'invited'), ne(employees.status, 'pending'), inScope(employees.departmentId, scope), departmentId ? eq(employees.departmentId, departmentId) : undefined))
@@ -112,7 +112,9 @@ export async function monthGrid(user: TenantUser, month: string, departmentId?: 
       : [];
     const cells = new Map<string, (typeof days)[number]>();
     for (const d of days) cells.set(`${d.employeeId}:${d.workDate}`, d);
-    return { emps, cells };
+    // O'chirilgan xodim — faqat shu oyda ishlagan bo'lsa
+    const shown = emps.filter((e) => e.status !== 'disabled' || days.some((d) => d.employeeId === e.id && workedOn(d)));
+    return { emps: shown, cells };
   });
 }
 

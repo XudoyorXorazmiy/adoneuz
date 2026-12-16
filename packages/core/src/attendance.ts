@@ -25,6 +25,11 @@ export const DAY_STATUS_LABELS: Record<DayStatus, string> = {
   off: 'Dam olish',
 };
 
+/** Kun haqiqatan ishlanganmi (keldi yoki daqiqa bor) — o'chirilgan xodimni oy/davr ro'yxatida qoldirish uchun. */
+export function workedOn(d: { status: DayStatus; workedMinutes: number }): boolean {
+  return d.status === 'present' || d.status === 'late' || d.workedMinutes > 0;
+}
+
 export const CHECK_STATUS_LABELS: Record<CheckStatus, string> = { ok: 'Tasdiqlandi', suspicious: 'Shubhali', rejected: 'Rad etildi' };
 
 /**

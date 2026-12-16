@@ -10,7 +10,7 @@ import {
   withTenant, type Tx,
 } from '@adone/db';
 import {
-  addDays, computePay, localDate, monthDays, normalizePayRules, onTime, shiftFor, zonedTime,
+  addDays, computePay, localDate, monthDays, normalizePayRules, onTime, shiftFor, workedOn, zonedTime,
   type PayDay, type PayResult, type PayRules, type PayType, type PayrollStatus,
 } from '@adone/core';
 import { inspectionFailsFor } from './inspections';
@@ -36,7 +36,7 @@ interface Calc { employeeId: string; payType: PayType; rate: number; result: Pay
 /** Oy ma'lumotini yig'ib, har xodim uchun hisob (yozmaydi). `employeeIds` — faqat shular (Mini App). */
 async function calculate(tx: Tx, month: string, tz: string, rules: PayRules, employeeIds?: string[]): Promise<Calc[]> {
   const emps = await tx
-    .select({ id: employees.id, payType: employees.payType, rate: employees.payRate, s: schedules })
+    .select({ id: employees.id, status: employees.status, payType: employees.payType, rate: employees.payRate, s: schedules })
     .from(employees).leftJoin(schedules, eq(schedules.id, employees.scheduleId))
     .where(and(ne(employees.status, 'invited'), ne(employees.status, 'pending'), employeeIds ? inArray(employees.id, employeeIds) : undefined));
   if (emps.length === 0) return [];
@@ -55,7 +55,11 @@ async function calculate(tx: Tx, month: string, tz: string, rules: PayRules, emp
   // Nazorat ✗ (javobgar sifatida) — `pay_rules.inspectionFailPenalty` (0 — o'chiq)
   const fails = rules.inspectionFailPenalty > 0 ? await inspectionFailsFor(tx, ids, from, dates.at(-1)!) : new Map<string, number>();
 
-  return emps.map((e) => {
+  // O'chirilgan xodim — faqat shu oyda kelib ishlagan kuni bo'lsa (shu kunlar uchun maosh); aks holda ro'yxatda ko'rinmaydi.
+  // Vazifa yetarli emas: jadvalsiz oylikchiga kelmagan oy uchun to'liq oylik chiqib qolardi.
+  const active = emps.filter((e) => e.status !== 'disabled' || cells.some((c) => c.employeeId === e.id && workedOn(c)));
+
+  return active.map((e) => {
     const rule = e.s ? toRule(e.s) : null;
     const days: PayDay[] = [];
     for (const d of dates) {

@@ -5,7 +5,7 @@ import 'server-only';
  */
 import { and, desc, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
 import { attendanceDays, branches, departments, employees, media, taskBatches, taskReports, tasks, users, withTenant } from '@adone/db';
-import { addDays, arrivalHistogram, attendanceStats, attentionReason, averageCame, dailySeries, localDate, periodDates, placeChange, rankBy, ratingScore, reportPeriod, taskStats, weekBuckets, zonedTime, type AttendanceStats, type ReportDay, type ReportPeriod, type ReportTask, type TaskSource, type TaskStats, type TaskStatus, isUuid } from '@adone/core';
+import { addDays, arrivalHistogram, attendanceStats, attentionReason, averageCame, dailySeries, localDate, periodDates, placeChange, rankBy, ratingScore, reportPeriod, taskStats, weekBuckets, zonedTime, type AttendanceStats, type ReportDay, type ReportPeriod, type ReportTask, type TaskSource, type TaskStats, type TaskStatus, isUuid, workedOn } from '@adone/core';
 import type { TenantUser } from '@/lib/auth/session';
 import { departmentScope, inScope } from './scope';
 
@@ -43,9 +43,12 @@ async function loadRaw(user: TenantUser, f: ReportFilter) {
       .where(and(inArray(tasks.assigneeEmployeeId, ids), gte(tasks.createdAt, start), lt(tasks.createdAt, end)))
       .orderBy(desc(sql`coalesce(${tasks.submittedAt}, ${tasks.createdAt})`))
       .limit(20_000);
+    // O'chirilgan xodim — faqat davrda ishlagan yoki vazifasi bo'lsa
+    const shown = emps.filter((e) => e.status !== 'disabled' || days.some((d) => d.employeeId === e.id && workedOn(d)) || trows.some((r) => r.t.assigneeEmployeeId === e.id));
+    const keep = new Set(shown.map((e) => e.id));
     return {
-      emps,
-      days,
+      emps: shown,
+      days: days.filter((d) => keep.has(d.employeeId)),
       tasks: trows.map(({ t, title, source }): TaskRow => ({
         id: t.id, employeeId: t.assigneeEmployeeId, assigneeUserId: t.assigneeUserId, source, status: t.status, title, createdAt: t.createdAt, dueAt: t.dueAt,
         submittedAt: t.submittedAt, approvedAt: t.approvedAt, rating: t.rating, revisionCount: t.revisionCount, spentMinutes: t.spentMinutes,
