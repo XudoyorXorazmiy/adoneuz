@@ -102,3 +102,14 @@ test('terminal: xodim raqami', () => {
   for (const ok of ['1', '1001', '0000000000000001']) assert.equal(isDeviceCode(ok), true);
   for (const bad of ['', 'a1', '1 2', '12345678901234567', '-1']) assert.equal(isDeviceCode(bad), false);
 });
+
+test('avto-yopilgan kundan keyin «kirish» bilan o‘tish — ketish (3 soat ichida)', () => {
+  const at = new Date('2026-12-15T20:51:00+05:00');
+  const base = { at, lastEventAt: null, direction: 'auto' as const, open: false };
+  assert.equal(terminalAction({ ...base, button: 'breakIn', autoClosed: true, autoClosedAgoMs: 51 * 60_000 }), 'late_out');
+  assert.equal(terminalAction({ ...base, button: 'checkIn', autoClosed: true, autoClosedAgoMs: 3 * 3600_000 }), 'late_out');
+  // 3 soatdan keyin — haqiqiy qaytish
+  assert.equal(terminalAction({ ...base, button: 'checkIn', autoClosed: true, autoClosedAgoMs: 3 * 3600_000 + 60_000 }), 'check_in');
+  // Kun xodimning o'zi chiqib yopgan bo'lsa (avto emas) — kirish
+  assert.equal(terminalAction({ ...base, button: 'checkIn', autoClosed: false }), 'check_in');
+});

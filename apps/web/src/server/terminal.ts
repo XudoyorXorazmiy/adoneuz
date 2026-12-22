@@ -118,7 +118,7 @@ export async function processDeviceEvent(tenantId: string, deviceEventId: string
     const onBusiness = biz?.note === 'business_out';
     const button = hikButton(ev.button);
     const lastEventAt = bizAt && (!last || bizAt.getTime() > last.at.getTime()) ? bizAt : last?.at ?? null;
-    const action = terminalAction({ direction: d.direction as DeviceDirection, button, open: wd.open, autoClosed: !!ac, onBusiness, at, lastEventAt });
+    const action = terminalAction({ direction: d.direction as DeviceDirection, button, open: wd.open, autoClosed: !!ac, autoClosedAgoMs: ac ? ac.late.extraMinutes * 60_000 : undefined, onBusiness, at, lastEventAt });
     if (action === 'debounced') return done('debounced', 'takror o‘tish', { employeeId: e.id });
     const isFresh = now.getTime() - at.getTime() <= FRESH_MS;
     const tell = (text: string) => (isFresh ? queueNotifyEmployee(tx, tenantId, e.id, text) : Promise.resolve());

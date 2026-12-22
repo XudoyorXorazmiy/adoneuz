@@ -280,10 +280,11 @@ test('avto-yopish: smenadan keyin kirgan xodim smena oxirida yopilmaydi (takrori
   const st = { autoCloseHours: 0, freeAutoCloseHours: 16 };
   // Jonli holat (06.12): terminalda 20:47 da kirdi, smena 20:00 da tugagan. Oldin: yopish 20:00 ga yozilib, kun ochiq qolardi.
   const late = [ev('check_in', at(d, '20:47'))];
+  // 22.12 dan: 4 soat ochiq turadi, yopish kirishdan 1 daqiqa keyin yoziladi (chiqishsiz qo'shimcha vaqt yo'q)
   assert.equal(autoCloseDue({ events: late, shift, now: at(d, '20:50'), settings: st }), null);
-  assert.equal(autoCloseDue({ events: late, shift, now: at('2026-12-07', '12:46'), settings: st }), null);
-  const due = autoCloseDue({ events: late, shift, now: at('2026-12-07', '12:47'), settings: st })!;
-  assert.equal(due.at.toISOString(), at('2026-12-07', '12:47').toISOString());
+  assert.equal(autoCloseDue({ events: late, shift, now: at('2026-12-07', '00:46'), settings: st }), null);
+  const due = autoCloseDue({ events: late, shift, now: at('2026-12-07', '00:47'), settings: st })!;
+  assert.equal(due.at.toISOString(), at(d, '20:48').toISOString());
   // Yopish yozuvi kirishdan keyin tushadi — kun haqiqatda yopiladi va qayta yopilmaydi
   const closed = [...late, ev('auto_close', due.at)];
   assert.equal(computeDay({ events: closed, shift, now: at('2026-12-07', '13:00') }).open, false);
@@ -299,4 +300,30 @@ test('avto-yopish: smenadan keyin kirgan xodim smena oxirida yopilmaydi (takrori
   // Bekor qilingan kirish ochiq kirish emas
   const first = ev('check_in', at(d, '20:47'));
   assert.equal(autoCloseDue({ events: [first, ev('correction', at(d, '20:51'), { meta: { action: 'void', target: first.id, reason: 'sinov' } })], shift, now: at('2026-12-07', '13:00'), settings: st }), null);
+});
+
+test('kechki kirish ertangi kunga o‘tmaydi (Feruzbek 15–16.12: 35 soat)', () => {
+  const d = '2026-12-15';
+  const shift = shiftFor({ ...base, weekdays: [1, 2, 3, 4, 5, 6, 7], startTime: '08:00', endTime: '20:00', breakMinutes: 0 }, d, TZ)!;
+  const st = { autoCloseHours: 0, freeAutoCloseHours: 16 };
+  const evs = [ev('check_in', at(d, '08:48')), ev('auto_close', at(d, '20:00')), ev('check_in', at(d, '20:51'))];
+  // Ertasi ertalab 09:05 da kun allaqachon yopilishi kerak (oldin 12:51 gacha ochiq turib, «Keldim» rad etilardi)
+  const due = autoCloseDue({ events: evs, shift, now: at('2026-12-16', '09:05'), settings: st })!;
+  assert.ok(due);
+  const day = computeDay({ events: [...evs, ev('auto_close', due.at)], shift, now: at('2026-12-16', '09:05') });
+  assert.equal(day.open, false);
+  assert.equal(day.workedMinutes, 12 * 60 - 48 + 1); // 08:48–20:00 + 1 daqiqa; kechasi qo'shilmaydi
+});
+
+test('bo‘linma smena: chiqmagan xodimdan oradagi vaqt ayirilmaydi (Dilshod K. 19.12)', () => {
+  const d = '2026-12-19';
+  const shift = shiftFor({ ...base, weekdays: [1, 2, 3, 4, 5, 6, 7], startTime: '08:00', endTime: '23:00', breakMinutes: 390 }, d, TZ)!;
+  const now = at('2026-12-20', '01:00');
+  // 10:37–22:48 uzluksiz: 12:11 (oldin 390 daqiqa ayirilib 5:41)
+  assert.equal(computeDay({ events: [ev('check_in', at(d, '10:37')), ev('check_out', at(d, '22:48'))], shift, now }).workedMinutes, 731);
+  // Odatiy kun: tushdan keyin chiqib, kechqurun qaytgan — o'zgarmaydi
+  assert.equal(computeDay({ events: [ev('check_in', at(d, '09:11')), ev('check_out', at(d, '12:13')), ev('check_in', at(d, '19:01')), ev('check_out', at(d, '23:00'))], shift, now }).workedMinutes, 182 + 239);
+  // Oddiy smenada 60 daqiqalik tanaffus avvalgidek ayiriladi
+  const normal = shiftFor({ ...base, startTime: '09:00', endTime: '18:00', breakMinutes: 60 }, '2026-12-18', TZ)!;
+  assert.equal(computeDay({ events: [ev('check_in', at('2026-12-18', '09:00')), ev('check_out', at('2026-12-18', '18:00'))], shift: normal, now }).workedMinutes, 480);
 });

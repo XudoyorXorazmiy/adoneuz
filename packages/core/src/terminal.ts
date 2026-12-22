@@ -93,6 +93,8 @@ export function terminalEventTime(deviceAt: Date | null, receivedAt: Date): { at
 
 /** Shu oraliqdagi ikkinchi o'tish hisobga olinmaydi (xodim terminal oldida turib ikki marta tanilishi). */
 export const TERMINAL_DEBOUNCE_MS = 2 * 60_000;
+/** Avto-yopishdan keyin shu vaqt ichida «kirish» bilan o'tish — kechikib ketish (late_out). */
+export const IN_AFTER_AUTO_CLOSE_MS = 3 * 3600_000;
 
 export type TerminalAction = 'check_in' | 'check_out' | 'late_out' | 'business_out' | 'business_in' | 'debounced' | 'state';
 
@@ -110,6 +112,8 @@ export type TerminalAction = 'check_in' | 'check_out' | 'late_out' | 'business_o
  */
 export function terminalAction(input: {
   direction: DeviceDirection; button?: HikButton | null; open: boolean; autoClosed: boolean; onBusiness?: boolean; at: Date; lastEventAt: Date | null;
+  /** Avto-yopilgandan beri o'tgan vaqt (ms) — «kirish» tugmasi bilan ketishni tanish uchun */
+  autoClosedAgoMs?: number;
 }): TerminalAction {
   if (input.lastEventAt && Math.abs(input.at.getTime() - input.lastEventAt.getTime()) < TERMINAL_DEBOUNCE_MS) return 'debounced';
   const b = input.button ?? null;
@@ -117,7 +121,13 @@ export function terminalAction(input: {
   if (b === 'breakOut') return input.open && !away ? 'business_out' : 'state';
   const direction: DeviceDirection = b === 'checkIn' || b === 'breakIn' ? 'in' : b === 'checkOut' ? 'out' : input.direction;
   if (away && direction !== 'out') return 'business_in';
-  if (direction === 'in') return input.open ? 'state' : 'check_in';
+  if (direction === 'in') {
+    if (input.open) return 'state';
+    // Kunni xodim emas, tizim smena oxirida yopgan — xodim ichkarida edi. Ko'p o'tmay terminaldan o'tishi — ketish, kirish emas
+    // (jonli: 15.12 Feruzbek 20:51, 17.12 Murod 20:27 «Kirish» bosib ketgan, kun ertasigacha ochiq qolgan).
+    if (input.autoClosed && input.autoClosedAgoMs != null && input.autoClosedAgoMs <= IN_AFTER_AUTO_CLOSE_MS) return 'late_out';
+    return 'check_in';
+  }
   if (input.open) return 'check_out';
   if (input.autoClosed) return 'late_out';
   return direction === 'out' ? 'state' : 'check_in';

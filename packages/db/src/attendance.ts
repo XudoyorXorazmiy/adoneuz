@@ -1,5 +1,5 @@
 import { and, asc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
-import { addDays, computeDay, lateCheckout, localDate, nextAction, openWorkday, shiftFor, toRuleLike, workdayFor, type DayEvent, type DayResult, type LateCheckout, type ScheduleRule, type Shift } from '@adone/core';
+import { SHIFT_LEAD_MS, addDays, computeDay, lateCheckout, localDate, nextAction, openWorkday, shiftFor, toRuleLike, workdayFor, type DayEvent, type DayResult, type LateCheckout, type ScheduleRule, type Shift } from '@adone/core';
 import type { Tx } from './client';
 import { attendanceDays, attendanceEvents, employees, leaveRequests, payrollPeriods, schedules } from './schema/index';
 
@@ -51,9 +51,12 @@ export async function autoClosedWorkday(tx: Tx, employeeId: string, at: Date, tz
   const rule = await employeeRule(tx, employeeId);
   if (!rule) return null;
   const today = localDate(at, tz);
+  const todayShift = shiftFor(rule, today, tz);
   for (const date of [today, addDays(today, -1)]) {
-    const shift = shiftFor(rule, date, tz);
+    const shift = date === today ? todayShift : shiftFor(rule, date, tz);
     if (!shift) continue;
+    // Bugungi smena oynasi boshlangan — kechagi kunga «Ketdim» yozilmaydi (Feruzbek 16.12 20:43 kechagi kunga yozilgan edi)
+    if (date !== today && todayShift && at.getTime() >= todayShift.start.getTime() - SHIFT_LEAD_MS) continue;
     const events = await dayEvents(tx, employeeId, date);
     const late = lateCheckout(events, shift, at);
     if (late.kind === 'auto_closed') return { date, shift, events, late };

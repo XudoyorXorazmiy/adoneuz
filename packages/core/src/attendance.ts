@@ -102,6 +102,11 @@ export function isFirstCheckIn(eventsBefore: DayEvent[]): boolean {
  * Ochiq kun avtomatik yopilishi kerakmi (tick va «Keldim» oldidan — bitta qoida): smenali kun — smena oxiri + autoCloseHours;
  * smenasiz — oxirgi kirish + freeAutoCloseHours. Yopilishi kerak bo'lsa `at` — jurnalga yoziladigan vaqt (smena oxiri).
  */
+/** Smena yopilgandan keyingi kirish ochiq turadigan eng uzoq vaqt (soat). */
+export const EVENING_RETURN_HOURS = 4;
+/** Bo'linma smena: jadvaldagi tanaffus shundan uzun (08:00–11:30 · 18:00–23:00 = 390 daqiqa). */
+export const SPLIT_BREAK_MINUTES = 120;
+
 export function autoCloseDue(input: { events: DayEvent[]; shift: Shift | null; now: Date; settings: { autoCloseHours: number; freeAutoCloseHours: number } }): { at: Date } | null {
   const { events, shift, now, settings } = input;
   if (!computeDay({ events, shift, now }).open) return null;
@@ -112,9 +117,12 @@ export function autoCloseDue(input: { events: DayEvent[]; shift: Shift | null; n
   // Smenaning yopilish vaqtidan KEYIN kirgan (kechki qaytish, terminal): smena oxirida yopib bo'lmaydi — yopish yozuvi kirishdan
   // oldinga tushib, kun ochiq qolaverardi va tick har aylanishda yana yozardi (2026-12-06, jonli tizimda 3 marta uchragan).
   // Bunday kirish erkin grafik qoidasi bilan yopiladi: kirishdan freeAutoCloseHours keyin.
+  // 2026-12-22: bunday kirish ko'pi bilan EVENING_RETURN_HOURS ochiq turadi va kirishdan 1 daqiqa keyingi vaqt bilan yopiladi
+  // (chiqishsiz qo'shimcha vaqt yozilmaydi — smena oxiridagi yopish bilan bir xil). Oldin 16 soat ochiq qolib, ertangi
+  // ertalabki «Keldim» rad etilar va kechqurungi «Ketdim» kechagi kunga yozilardi (Feruzbek 15–16.12: 35 soat).
   if (shiftClose && lastIn && lastIn.at.getTime() >= shiftClose.getTime()) {
-    const closeAt = free(lastIn.at);
-    return now < closeAt ? null : { at: closeAt };
+    const trigger = new Date(lastIn.at.getTime() + Math.min(settings.freeAutoCloseHours, EVENING_RETURN_HOURS) * 3600_000);
+    return now < trigger ? null : { at: new Date(lastIn.at.getTime() + 60_000) };
   }
   const closeAt = shiftClose ?? (lastIn ? free(lastIn.at) : null);
   if (!closeAt || now < closeAt) return null;
@@ -171,7 +179,9 @@ export function computeDay(input: { events: DayEvent[]; shift: Shift | null; now
     // Tanaffus bosilmagan bo'lsa jadvaldagi tanaffus ayiriladi (6 soatdan ko'p ishlaganda). Chiqib-qaytgan vaqt allaqachon
     // ishlangan vaqtga kirmagan — tanaffusning faqat qolgan qismi ayiriladi (ikki marta ayirilmasin).
     const breakUsed = evs.some((e) => e.kind === 'break_start');
-    if (!breakUsed && workedMinutes > 6 * 60) workedMinutes = Math.max(0, workedMinutes - Math.max(0, shift.breakMinutes - mins(away)));
+    // Bo'linma smenada oradagi vaqt tanaffus emas, ishdan tashqari vaqt: chiqmay qolgan xodim haqiqatda ishda bo'lgan —
+    // ayirilmaydi (Dilshod K. 19.12: 10:37–22:48, oldin 390 daqiqa ayirilib 5:41 chiqardi).
+    if (!breakUsed && shift.breakMinutes < SPLIT_BREAK_MINUTES && workedMinutes > 6 * 60) workedMinutes = Math.max(0, workedMinutes - Math.max(0, shift.breakMinutes - mins(away)));
     overtime = Math.max(0, workedMinutes - plannedMinutes(shift));
   }
 

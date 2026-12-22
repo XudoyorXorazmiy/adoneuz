@@ -90,7 +90,8 @@ export function shiftFor(rule: ScheduleRule, date: string, tz: string): Shift | 
 }
 
 /** Smenadan oldin/keyin shu oraliqda kelgan hodisa o'sha smenaga tegishli. */
-const BEFORE_MS = 4 * 3600_000;
+export const SHIFT_LEAD_MS = 4 * 3600_000;
+const BEFORE_MS = SHIFT_LEAD_MS;
 const AFTER_MS = 8 * 3600_000;
 
 /**
