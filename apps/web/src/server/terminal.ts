@@ -103,7 +103,7 @@ export async function processDeviceEvent(tenantId: string, deviceEventId: string
 
     let wd = await currentWorkday(tx, e.id, at, tz);
     // Kechagi kun ochiq qolgan va avto-yopish vaqti o'tgan — avval u yopiladi (bot bilan bir xil qoida)
-    if (wd.open && (await closeOverdueWorkday(tx, { tenantId, employeeId: e.id, workday: wd, now: at, tz }))) wd = await currentWorkday(tx, e.id, at, tz);
+    if (wd.open && (await closeOverdueWorkday(tx, { tenantId, employeeId: e.id, workday: wd, now: at, tz, checkIn: hikButton(ev.button) === 'checkIn' }))) wd = await currentWorkday(tx, e.id, at, tz);
     const ac = wd.open ? null : await autoClosedWorkday(tx, e.id, at, tz);
     const evs = effectiveEvents(wd.events);
     const last = evs.at(-1) ?? null;

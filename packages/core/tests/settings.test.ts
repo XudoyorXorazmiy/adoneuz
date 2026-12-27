@@ -18,6 +18,8 @@ test('sozlamalar: chegaralar', () => {
   const s = tenantSettings({ autoCloseHours: 99, freeAutoCloseHours: 2.5, quietHours: { from: 8, to: 8 }, reminders: { notAcceptedMin: 45, dueSoon: false } });
   assert.equal(s.autoCloseHours, 3);
   assert.equal(s.freeAutoCloseHours, 16);
+  assert.equal(s.autoClose, true);
+  assert.equal(tenantSettings({ autoClose: false }).autoClose, false);
   assert.deepEqual(s.quietHours, { from: 22, to: 8 }, 'bir xil soat — standart');
   assert.equal(s.reminders.notAcceptedMin, 30, 'ruxsat etilmagan daqiqa');
   assert.equal(s.reminders.dueSoon, false);

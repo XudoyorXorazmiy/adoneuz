@@ -72,7 +72,7 @@ export async function attendanceTick(tenantId: string, now = new Date()): Promis
           .returning({ id: attendanceEvents.id });
         // Yig'ma xotiradagi ro'yxatdan quriladi — yangi hodisa ham unda bo'lsin
         events.set(`${e.id}|${date}`, [...evs, { id: ev!.id, kind: 'auto_close' as const, at, checkStatus: 'ok' as const, meta: null }].sort((a, b) => a.at.getTime() - b.at.getTime()));
-        if (shift && settings.autoCloseHours === 0) {
+        if (shift && settings.autoClose && settings.autoCloseHours === 0) {
           await queueNotifyEmployee(tx, tenantId, e.id, `ℹ️ Smena tugadi — kun ${formatTime(at, tz)} da avtomatik yopildi. Qo'shimcha ishlayotgan bo'lsangiz, ketayotganda «Ketdim» bosing va vaqtni tasdiqlang.`);
         } else {
           await queueNotifyEmployee(tx, tenantId, e.id, `ℹ️ ${date.split('-').reverse().join('.')} kuni «Ketdim» bosilmadi — tizim ${formatTime(at, tz)} da avtomatik yopdi. Xato bo'lsa rahbaringizga ayting.`);

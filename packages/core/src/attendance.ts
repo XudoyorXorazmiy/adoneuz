@@ -106,10 +106,27 @@ export function isFirstCheckIn(eventsBefore: DayEvent[]): boolean {
 export const EVENING_RETURN_HOURS = 4;
 /** Bo'linma smena: jadvaldagi tanaffus shundan uzun (08:00–11:30 · 18:00–23:00 = 390 daqiqa). */
 export const SPLIT_BREAK_MINUTES = 120;
+/** Avto-yopish o'chiq: «Ketdim» unutilgan smenali kun smena oxiridan shuncha soat keyin (ertasi tong) yopiladi. */
+export const AUTO_CLOSE_OFF_HOURS = 10;
 
-export function autoCloseDue(input: { events: DayEvent[]; shift: Shift | null; now: Date; settings: { autoCloseHours: number; freeAutoCloseHours: number } }): { at: Date } | null {
+export function autoCloseDue(input: {
+  events: DayEvent[]; shift: Shift | null; now: Date;
+  settings: { autoClose?: boolean; autoCloseHours: number; freeAutoCloseHours: number };
+  /** Xodim YANGI kunda «Keldim» bosmoqda (avto-yopish o'chiq bo'lsa ham kechagi ochiq kun shu yerda yopiladi). */
+  newDayCheckIn?: boolean;
+}): { at: Date } | null {
   const { events, shift, now, settings } = input;
   if (!computeDay({ events, shift, now }).open) return null;
+  // Avto-yopish o'chiq (2026-12-27, Mudom): smena oxirida yopilmaydi — xodim smenadan keyin ham ishlaydi.
+  // Unutilgan kun ertasi tong yoki yangi kundagi «Keldim»da smena oxiri vaqti bilan yopiladi (qo'shimcha vaqt yozilmaydi).
+  if (settings.autoClose === false && shift) {
+    const lastIn0 = [...effectiveEvents(events)].reverse().find((x) => x.kind === 'check_in');
+    const end = lastIn0 && lastIn0.at.getTime() > shift.end.getTime() ? new Date(lastIn0.at.getTime() + 60_000) : shift.end;
+    const trigger = new Date(Math.max(shift.end.getTime(), end.getTime()) + AUTO_CLOSE_OFF_HOURS * 3600_000);
+    if (!input.newDayCheckIn && now < trigger) return null;
+    if (now.getTime() <= end.getTime()) return null;
+    return { at: end };
+  }
   // Ochiq kirish — tuzatishlar qo'llangan ro'yxatdagi oxirgi kirish (bekor qilingan hodisa hisobga olinmaydi)
   const lastIn = [...effectiveEvents(events)].reverse().find((x) => x.kind === 'check_in');
   const free = (from: Date) => new Date(from.getTime() + settings.freeAutoCloseHours * 3600_000);

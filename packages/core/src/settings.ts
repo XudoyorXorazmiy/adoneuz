@@ -48,7 +48,12 @@ export interface TenantSettings {
   autoApprove: boolean;
   /** «Kelmaganlar va kechikkanlar» xabari vaqti (HH:MM, ishxona vaqti). Yoqish/kimga — `notifications.absent`. */
   absentDigestAt: string;
-  /** «Ketdim» bosilmasa smena tugaganidan keyin avto-yopish, soat. */
+  /**
+   * Smena tugagach avto-yopish (2026-12-27). O'chiq bo'lsa kechqurun hech kim yopilmaydi; «Ketdim» unutilgan kun faqat
+   * ertasi kuni (smena oxiridan AUTO_CLOSE_OFF_HOURS keyin yoki xodim yangi kunda «Keldim» bosganda) smena oxiri vaqti bilan yopiladi.
+   */
+  autoClose: boolean;
+  /** «Ketdim» bosilmasa smena tugaganidan keyin avto-yopish, soat (autoClose yoqiq bo'lsa). */
   autoCloseHours: number;
   /** Erkin grafikda — «Keldim»dan keyin, soat. */
   freeAutoCloseHours: number;
@@ -77,6 +82,7 @@ const ALL: NotifyRole[] = ['owner', 'admin', 'manager'];
 export const DEFAULT_SETTINGS: TenantSettings = {
   autoApprove: false,
   absentDigestAt: '10:00',
+  autoClose: true,
   autoCloseHours: 3,
   freeAutoCloseHours: 16,
   checkInReminder: { on: true, afterMin: 0, repeat: true },
@@ -112,6 +118,7 @@ export function tenantSettings(raw: unknown): TenantSettings {
   return {
     autoApprove: bool(s.autoApprove, d.autoApprove),
     absentDigestAt: typeof s.absentDigestAt === 'string' && isValidTime(s.absentDigestAt) ? s.absentDigestAt : d.absentDigestAt,
+    autoClose: bool(s.autoClose, d.autoClose),
     autoCloseHours: int(s.autoCloseHours, 0, 12, d.autoCloseHours), // 0 — smena tugashi bilan (tick 10 daqiqada)
     freeAutoCloseHours: int(s.freeAutoCloseHours, 4, 24, d.freeAutoCloseHours),
     checkInReminder: {

@@ -327,3 +327,28 @@ test('bo‘linma smena: chiqmagan xodimdan oradagi vaqt ayirilmaydi (Dilshod K. 
   const normal = shiftFor({ ...base, startTime: '09:00', endTime: '18:00', breakMinutes: 60 }, '2026-12-18', TZ)!;
   assert.equal(computeDay({ events: [ev('check_in', at('2026-12-18', '09:00')), ev('check_out', at('2026-12-18', '18:00'))], shift: normal, now }).workedMinutes, 480);
 });
+
+test('avto-yopish o\'chiq (Mudom, 2026-12-27): smena oxirida yopilmaydi, ertasi tong yoki yangi «Keldim»da smena oxiri bilan', () => {
+  const d = '2026-12-26';
+  const shift = shiftFor({ ...base, startTime: '08:00', endTime: '20:00' }, d, TZ)!;
+  const off = { autoClose: false, autoCloseHours: 0, freeAutoCloseHours: 16 };
+  const open = [ev('check_in', at(d, '08:05'))];
+  // Kechqurun smena tugagach ham, yarim tunda ham ochiq turadi
+  assert.equal(autoCloseDue({ events: open, shift, now: at(d, '20:00'), settings: off }), null);
+  assert.equal(autoCloseDue({ events: open, shift, now: at(d, '23:30'), settings: off }), null);
+  assert.equal(autoCloseDue({ events: open, shift, now: at('2026-12-27', '05:59'), settings: off }), null);
+  // Ertasi tong (smena oxiri + 10 soat) — smena oxiri vaqti bilan yopiladi
+  assert.equal(autoCloseDue({ events: open, shift, now: at('2026-12-27', '06:00'), settings: off })!.at.toISOString(), shift.end.toISOString());
+  // Yangi kunda «Keldim» — tong kutilmaydi
+  assert.equal(autoCloseDue({ events: open, shift, now: at('2026-12-27', '05:00'), settings: off, newDayCheckIn: true })!.at.toISOString(), shift.end.toISOString());
+  // Shu kunning o'zida (smena davomida) newDayCheckIn bo'lsa ham smena tugamaguncha yopilmaydi
+  assert.equal(autoCloseDue({ events: open, shift, now: at(d, '12:00'), settings: off, newDayCheckIn: true }), null);
+  // «Ketdim» bosgan kun — yopiladigan narsa yo'q
+  assert.equal(autoCloseDue({ events: [...open, ev('check_out', at(d, '21:10'))], shift, now: at('2026-12-27', '07:00'), settings: off }), null);
+  // Smenadan keyin kirgan (kechki qaytish) — kirishdan 1 daqiqa keyin yopiladi, vaqt kirishdan oldinga tushmaydi
+  const late = [ev('check_in', at(d, '21:00'))];
+  assert.equal(autoCloseDue({ events: late, shift, now: at('2026-12-27', '06:30'), settings: off }), null);
+  assert.equal(autoCloseDue({ events: late, shift, now: at('2026-12-27', '07:01'), settings: off })!.at.toISOString(), at(d, '21:01').toISOString());
+  // Yoqiq (standart) — eski xatti-harakat o'zgarmagan
+  assert.equal(autoCloseDue({ events: open, shift, now: at(d, '20:00'), settings: { ...off, autoClose: true } })!.at.toISOString(), shift.end.toISOString());
+});

@@ -110,7 +110,7 @@ export async function saveAttendanceAction(_p: FormState, f: FormData): Promise<
     const cur = await readSettings(tx);
     const actor = { tenantId: user.tenantId, userId: user.id };
     await saveSettings(tx, actor, 'attendance', {
-      autoApprove: on(f, 'autoApprove'), absentDigestAt: digestAt, autoCloseHours: autoClose, freeAutoCloseHours: freeClose,
+      autoApprove: on(f, 'autoApprove'), absentDigestAt: digestAt, autoClose: on(f, 'autoClose'), autoCloseHours: autoClose, freeAutoCloseHours: freeClose,
       checkInReminder: { on: on(f, 'checkInReminderOn'), afterMin: remindAfter, repeat: on(f, 'checkInReminderRepeat') },
       severeLateMinutes: severeLate,
       notifications: { ...cur.notifications, absent: { on: on(f, 'absentOn'), to: absentTo } },

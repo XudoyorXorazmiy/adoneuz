@@ -6,7 +6,7 @@ import 'server-only';
  */
 import { eq } from 'drizzle-orm';
 import { attendanceEvents, autoClosedWorkday, branches, currentWorkday, employees, rebuildDay, tenants, type Tx } from '@adone/db';
-import { autoCloseDue, checkGeofence, effectiveEvents, facePercent, formatTime, isFirstCheckIn, lateCheckout, type DayEvent, type FaceDecision, type LateCheckout, type Shift } from '@adone/core';
+import { autoCloseDue, checkGeofence, localDate, effectiveEvents, facePercent, formatTime, isFirstCheckIn, lateCheckout, type DayEvent, type FaceDecision, type LateCheckout, type Shift } from '@adone/core';
 import { escHtml as esc } from '@/lib/task-text';
 import { queueNotifyMembers, queueSuspicious } from '@/server/notify';
 import { readSettings } from '@/server/settings';
@@ -34,9 +34,13 @@ export async function previewGeofence(tx: Tx, employeeId: string, p: { lat: numb
  * core autoCloseDue). Tick ishlamay qolsa ham (2026-11-21: domen o'chib cron 18 soat to'xtadi) xodim «allaqachon ishdasiz»
  * javobida qotib qolmaydi. Yopilsa true.
  */
-export async function closeOverdueWorkday(tx: Tx, input: { tenantId: string; employeeId: string; workday: { date: string; shift: Shift | null; events: DayEvent[]; open: boolean }; now: Date; tz: string }): Promise<boolean> {
+export async function closeOverdueWorkday(tx: Tx, input: {
+  tenantId: string; employeeId: string; workday: { date: string; shift: Shift | null; events: DayEvent[]; open: boolean }; now: Date; tz: string;
+  /** Bu «Keldim» (bot/Mini App yoki terminalning Keldim tugmasi): avto-yopish o'chiq bo'lsa ham kechagi ochiq kun yangi kunda yopiladi. */
+  checkIn?: boolean;
+}): Promise<boolean> {
   if (!input.workday.open) return false;
-  const due = autoCloseDue({ events: input.workday.events, shift: input.workday.shift, now: input.now, settings: await readSettings(tx) });
+  const due = autoCloseDue({ events: input.workday.events, shift: input.workday.shift, now: input.now, settings: await readSettings(tx), newDayCheckIn: !!input.checkIn && input.workday.date !== localDate(input.now, input.tz) });
   if (!due) return false;
   await tx.insert(attendanceEvents).values({ tenantId: input.tenantId, employeeId: input.employeeId, workDate: input.workday.date, kind: 'auto_close', serverAt: due.at, source: 'admin', checkStatus: 'ok', reasons: ['forgot_checkout'] });
   await rebuildDay(tx, { tenantId: input.tenantId, employeeId: input.employeeId, workDate: input.workday.date, tz: input.tz });
@@ -68,7 +72,7 @@ export async function recordCheck(tx: Tx, input: {
   // Yarim tundan keyin «Ketdim» — kechagi ochiq kunga (currentWorkday)
   const now = new Date();
   let cur = await currentWorkday(tx, e.id, now, tz);
-  if (input.action === 'check_in' && cur.open && (await closeOverdueWorkday(tx, { tenantId: input.tenantId, employeeId: e.id, workday: cur, now, tz }))) cur = await currentWorkday(tx, e.id, now, tz);
+  if (input.action === 'check_in' && cur.open && (await closeOverdueWorkday(tx, { tenantId: input.tenantId, employeeId: e.id, workday: cur, now, tz, checkIn: true }))) cur = await currentWorkday(tx, e.id, now, tz);
   let wd: { date: string; shift: typeof cur.shift; events: typeof cur.events; open: boolean } = cur;
   let late: LateCheckout = wd.open ? lateCheckout(wd.events, wd.shift, now) : { kind: 'none' };
   // Avto-yopilgan kun, xodim kechroq ketmoqda — «Ketdim» qo'shimcha vaqt savoli bilan (core lateCheckout)
