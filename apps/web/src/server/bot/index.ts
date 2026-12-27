@@ -6,7 +6,7 @@ import 'server-only';
  */
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import { attendanceEvents, autoClosedWorkday, branches, consents, employees, invites, onLeave, rebuildDay, tenants, users, withPlatform, withTenant, currentWorkday, dayEvents, employeeRule } from '@adone/db';
-import { checkGeofence, effectiveEvents, faceDecision, computeDay, formatDistance, formatMinutes, formatPhone, formatTime, isFirstCheckIn, localDate, nextAction, normalizePhone, shiftFor, UUID_SRC, workdayFor } from '@adone/core';
+import { checkGeofence, effectiveEvents, faceDecision, computeDay, formatDistance, formatMinutes, formatPhone, formatTime, isFirstCheckIn, lastCheckOut, localDate, nextAction, normalizePhone, shiftFor, UUID_SRC, workdayFor } from '@adone/core';
 import { appOrigin } from '@/lib/host';
 import { issueTelegramLogin } from '@/server/team';
 import { answerCallback, downloadFile, esc, send, type Keyboard } from '@/server/telegram/api';
@@ -364,7 +364,7 @@ async function beginAction(uid: number, chat: number, link: EmployeeLink, action
     const now = new Date();
     let wd = await currentWorkday(tx, e.id, now, t!.tz);
     // Oldingi kun ochiq qolgan va avto-yopish vaqti o'tgan (tick ishlamagan) — shu yerda yopiladi, «Keldim» davom etadi
-    if (action === 'check_in' && wd.open && (await closeOverdueWorkday(tx, { tenantId: link.tenantId, employeeId: e.id, workday: wd, now, tz: t!.tz }))) wd = await currentWorkday(tx, e.id, now, t!.tz);
+    if (action === 'check_in' && wd.open && (await closeOverdueWorkday(tx, { tenantId: link.tenantId, employeeId: e.id, workday: wd, now, tz: t!.tz, checkIn: true }))) wd = await currentWorkday(tx, e.id, now, t!.tz);
     if (action === 'check_in' && wd.open) {
       const lastIn = [...effectiveEvents(wd.events)].reverse().find((x) => x.kind === 'check_in');
       if (!lastIn) return T.alreadyIn;
@@ -372,7 +372,10 @@ async function beginAction(uid: number, chat: number, link: EmployeeLink, action
       return wd.date === localDate(now, t!.tz) ? T.alreadyInSince(time) : T.alreadyInOlder(wd.date.split('-').reverse().join('.'), time);
     }
     // Avto-yopilgan kun — kechroq «Ketdim» ruxsat (qo'shimcha vaqt so'raladi)
-    if (action === 'check_out' && !wd.open && !(await autoClosedWorkday(tx, e.id, new Date(), t!.tz))) return T.notIn;
+    if (action === 'check_out' && !wd.open && !(await autoClosedWorkday(tx, e.id, new Date(), t!.tz))) {
+      const out = wd.date === localDate(now, t!.tz) ? lastCheckOut(wd.events) : null;
+      return out ? T.alreadyOut(formatTime(out, t!.tz)) : T.notIn;
+    }
     return null;
   });
   if (err) {

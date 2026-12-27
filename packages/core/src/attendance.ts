@@ -227,6 +227,17 @@ export function nextAction(events: DayEvent[]): 'check_in' | 'check_out' {
   return inside ? 'check_out' : 'check_in';
 }
 
+/**
+ * Kun «Ketdim» bilan (bot, Mini App, terminal yoki rahbar tuzatishi) yopilgan bo'lsa — oxirgi chiqish vaqti; aks holda null.
+ * Ketib bo'lgan xodim yana «Ketdim» bossa «hali Keldim qilmagansiz» o'rniga shu vaqt aytiladi (2026-12-27, Sardor R.).
+ */
+export function lastCheckOut(events: DayEvent[]): Date | null {
+  const evs = effectiveEvents(events);
+  if (nextAction(evs) === 'check_out') return null;
+  const last = [...evs].reverse().find((e) => e.kind === 'check_out' || e.kind === 'auto_close');
+  return last?.kind === 'check_out' ? last.at : null;
+}
+
 /** Yopilmagan «Keldim» shu qadar eski bo'lsa ham o'sha kunga «Ketdim» yoziladi (avto-yopish bundan oldin ishlaydi). */
 export const OPEN_WORKDAY_MS = 24 * 3600_000;
 

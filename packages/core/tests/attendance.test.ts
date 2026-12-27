@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoCloseDue, checkInReminderDue, computeDay, isFirstCheckIn, retimePlan, describeSchedule, isAltWeek, isWorkday, lateCheckout, timesFor, localDate, monthDays, nextAction, normalizeTime, openWorkday, shiftFor, workdayFor, zonedTime, type DayEvent, type ScheduleRule } from '../src/index';
+import { autoCloseDue, lastCheckOut, checkInReminderDue, computeDay, isFirstCheckIn, retimePlan, describeSchedule, isAltWeek, isWorkday, lateCheckout, timesFor, localDate, monthDays, nextAction, normalizeTime, openWorkday, shiftFor, workdayFor, zonedTime, type DayEvent, type ScheduleRule } from '../src/index';
 
 const TZ = 'Asia/Tashkent';
 const base: ScheduleRule = { kind: 'weekly', weekdays: [1, 2, 3, 4, 5, 6], cycleOn: 0, cycleOff: 0, cycleStart: null, startTime: '09:00', endTime: '21:00', dayTimes: [], alt: null, breakMinutes: 60, graceMinutes: 10 };
@@ -351,4 +351,16 @@ test('avto-yopish o\'chiq (Mudom, 2026-12-27): smena oxirida yopilmaydi, ertasi 
   assert.equal(autoCloseDue({ events: late, shift, now: at('2026-12-27', '07:01'), settings: off })!.at.toISOString(), at(d, '21:01').toISOString());
   // Yoqiq (standart) — eski xatti-harakat o'zgarmagan
   assert.equal(autoCloseDue({ events: open, shift, now: at(d, '20:00'), settings: { ...off, autoClose: true } })!.at.toISOString(), shift.end.toISOString());
+});
+
+test('lastCheckOut: ketib bo\'lgan kun — chiqish vaqti, avto-yopilgan yoki ochiq — null', () => {
+  const d = '2026-12-27';
+  const inn = ev('check_in', at(d, '11:31'));
+  assert.equal(lastCheckOut([inn]), null);
+  const ac = ev('auto_close', at(d, '18:00'));
+  assert.equal(lastCheckOut([inn, ac]), null);
+  // Terminal avto-yopishni bekor qilib haqiqiy chiqishni yozgan (Sardor R. 27.12)
+  const fixed = [inn, ac, ev('correction', at(d, '23:14'), { meta: { action: 'void', target: ac.id, reason: 'terminal' } }), ev('correction', at(d, '23:14'), { meta: { action: 'add_out', at: at(d, '23:14').toISOString(), reason: 'terminal' } })];
+  assert.equal(lastCheckOut(fixed)!.toISOString(), at(d, '23:14').toISOString());
+  assert.equal(lastCheckOut([inn, ev('check_out', at(d, '20:10'))])!.toISOString(), at(d, '20:10').toISOString());
 });

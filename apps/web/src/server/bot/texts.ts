@@ -42,6 +42,7 @@ export const T = {
   alreadyInSince: (time: string) => `Siz ${time} dan beri ishdasiz. Ketayotganda «${BTN.checkOut}» tugmasini bosing.`,
   alreadyInOlder: (date: string, time: string) => `${date} kuni ${time} da boshlangan ish kuningiz hali yopilmagan. Avval «${BTN.checkOut}» tugmasini bosing, keyin «${BTN.checkIn}».`,
   notIn: `Siz hali «Keldim» qilmagansiz.`,
+  alreadyOut: (time: string) => `✅ Siz bugun ${time} da ketgansiz — kuningiz yopilgan. Qaytib kelsangiz, avval «${BTN.checkIn}» tugmasini bosing.`,
   locAsk: (action: 'check_in' | 'check_out') =>
     `${action === 'check_in' ? '✅ Keldim' : '🏁 Ketdim'} — <b>jonli joylashuvni</b> yuboring:\n\n📎 (skrepka) → <b>Joylashuv</b> → <b>«Jonli joylashuvni ulashish»</b> → 15 daqiqa.\n\n<i>Xaritadan tanlangan oddiy nuqta qabul qilinmaydi.</i>`,
   notLive: "Bu oddiy joylashuv. Iltimos, <b>«Jonli joylashuvni ulashish»</b>ni tanlang (📎 → Joylashuv).",

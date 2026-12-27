@@ -6,7 +6,7 @@ import 'server-only';
  */
 import { eq } from 'drizzle-orm';
 import { attendanceEvents, autoClosedWorkday, branches, currentWorkday, employees, rebuildDay, tenants, type Tx } from '@adone/db';
-import { autoCloseDue, checkGeofence, localDate, effectiveEvents, facePercent, formatTime, isFirstCheckIn, lateCheckout, type DayEvent, type FaceDecision, type LateCheckout, type Shift } from '@adone/core';
+import { autoCloseDue, checkGeofence, lastCheckOut, localDate, effectiveEvents, facePercent, formatTime, isFirstCheckIn, lateCheckout, type DayEvent, type FaceDecision, type LateCheckout, type Shift } from '@adone/core';
 import { escHtml as esc } from '@/lib/task-text';
 import { queueNotifyMembers, queueSuspicious } from '@/server/notify';
 import { readSettings } from '@/server/settings';
@@ -81,7 +81,10 @@ export async function recordCheck(tx: Tx, input: {
     if (ac) { wd = { ...ac, open: false }; late = ac.late; }
   }
   const next = wd.open || late.kind === 'auto_closed' ? 'check_out' : 'check_in';
-  if (input.action !== next) return { ok: false, reason: 'state', message: input.action === 'check_in' ? 'Siz allaqachon ishdasiz.' : 'Siz hali «Keldim» qilmagansiz.' };
+  if (input.action !== next) {
+    const out = input.action === 'check_out' && wd.date === localDate(now, tz) ? lastCheckOut(wd.events) : null;
+    return { ok: false, reason: 'state', message: input.action === 'check_in' ? 'Siz allaqachon ishdasiz.' : out ? `Siz bugun ${formatTime(out, tz)} da ketgansiz — kuningiz yopilgan.` : 'Siz hali «Keldim» qilmagansiz.' };
+  }
   if (input.action === 'check_in' && !input.mediaId && !input.mediaLost) return { ok: false, reason: 'no_photo', message: 'Selfi kerak.' };
   const g = checkGeofence({ branch: { lat: b.lat, lng: b.lng, radiusM: b.radiusM }, point: { lat: input.lat, lng: input.lng }, accuracyM: input.accuracyM });
   const base = {
